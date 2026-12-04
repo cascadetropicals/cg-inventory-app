@@ -1,5 +1,5 @@
 // Network-first with a 4 s race; cache name must equal VERSION in config.js.
-const CACHE = 'cginv-v1';
+const CACHE = 'cginv-v2';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'api.js', 'demo.js', 'i18n.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'figtree-latin-wght-normal.woff2', 'bricolage-grotesque-latin-wght-normal.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())); });

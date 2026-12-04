@@ -1,9 +1,12 @@
 {
-  "name": "Inventario CG",
-  "short_name": "Inv CG",
-  "start_url": "./",
+  "name": "CG Inventory",
+  "short_name": "Inventory",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f4ee",
-  "theme_color": "#1f4d3a",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "background_color": "#f3f5f1",
+  "theme_color": "#145c47",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
 }
