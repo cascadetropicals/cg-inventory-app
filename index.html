@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inventario CG</title>
+<meta name="theme-color" content="#1f4d3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>try{var th=localStorage.getItem('cginv_theme');if(th==='light'||th==='dark')document.documentElement.dataset.theme=th}catch(e){}</script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="demoBar" hidden></div>
+
+<main id="signin" hidden>
+  <div class="card signin">
+    <div class="brand big"><span class="logo" aria-hidden="true"></span><span id="siBrand"></span></div>
+    <div id="siStep1">
+      <h1 id="siTitle"></h1><p class="muted" id="siHint"></p>
+      <div id="nameList" class="names"></div>
+    </div>
+    <div id="siStep2" hidden>
+      <h1 id="siIs"></h1><p class="big-name" id="siName"></p>
+      <button class="btn primary" id="siGoogle"></button>
+      <div id="gbox" class="gbox" hidden></div>
+      <p id="siMsg" class="muted" role="alert"></p>
+      <button class="btn quiet" id="siBack"></button>
+    </div>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><span id="brandTxt"></span></div>
+    <span class="pill" id="pill"></span>
+    <button class="iconbtn" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </header>
+  <section id="view" class="view" aria-live="polite"></section>
+  <nav class="tabs" id="tabs"></nav>
+</div>
+
+<div id="menu" class="menu" hidden></div>
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
