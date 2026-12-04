@@ -298,5 +298,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#menu')
 
 /* ---------- start ---------- */
 setLang(store.get('lang') || 'es');
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  let had = !!navigator.serviceWorker.controller;                          // a new service worker took over = new release: reload once, unless a dialog is open
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    const go = () => { if (!$('#overlay').hidden) return setTimeout(go, 3000); location.reload(); }; go();
+  });
+}
 { const u = store.get('user'), s = store.get('sess'); if (u && (isDemo || s)) enter(u, s || ''); else showLogin(); }
