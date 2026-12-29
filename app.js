@@ -19,13 +19,15 @@ const ICON = {
 };
 const TABS = [['count', 'tabCount'], ['invAudit', 'tabInvAudit'], ['plug', 'tabPlug'], ['plugAudit', 'tabPlugAudit'], ['label', 'tabLabel']];
 
-const S = { user: '', view: 'count', data: null, f: { inv: new Set(), plug: new Set() }, rp: { size: 'All', loc: 'All' }, q: '', busy: false, status: 'saved' };
+const S = { user: '', view: 'count', data: null, f: { inv: new Set(), plug: new Set() }, rp: { size: 'All', loc: 'All' }, q: '', status: 'saved', queue: [], sent: {}, syncForm: null };
+const day = ms => new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'numeric', day: 'numeric', year: 'numeric' }).format(new Date(ms));   // Pacific day
+const jget = (k, d) => { try { return JSON.parse(store.get(k)) ?? d; } catch (e) { return d; } };
 
 /* ---------- small UI helpers (look = Planting app) ---------- */
 let toastTimer;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 4000); }
 const PILL = { saved: 'stSaved', saving: 'stSaving', err: 'stErr', offline: 'stOffline' };
-function setStatus(s) { S.status = s; const p = $('#pill'); p.className = 'pill ' + (s === 'saved' ? '' : s); $('#pillText').textContent = t(PILL[s]); }
+function setStatus(s) { S.status = s; const p = $('#pill'); p.className = 'pill ' + (s === 'saved' ? '' : s); const n = S.queue.length; $('#pillText').textContent = n && s === 'offline' ? t('waitingOff', n) : n && s === 'saving' ? t('waiting', n) : t(PILL[s]); }
 function closeOverlay() { const ov = $('#overlay'); ov.hidden = true; ov.textContent = ''; document.body.style.overflow = ''; ov.onclick = null; }
 function ask(question, yesLabel) {                                         // same dialog as Planting's choice sheets
   return new Promise(res => {
@@ -39,7 +41,7 @@ function ask(question, yesLabel) {                                         // sa
 }
 
 /* ---------- sign-in: choose your name, then Google (demo: a Continue button) ---------- */
-const ERR = { OFFLINE: 'errOffline', BAD_RESPONSE: 'errOffline', CHANGED: 'errChanged', NOPLANTNO: 'errPlantNo', BAD_QTY: 'errQty', BAD_PLANT: 'errPlant', BUSY: 'errBusy', BAD_TOKEN: 'errLogin', BAD_NAME: 'errName' };
+const ERR = { OFFLINE: 'errOffline', BAD_RESPONSE: 'errOffline', CHANGED: 'errChanged', COUNTED: 'errCounted', BAD_LOCATION: 'errLoc', NO_ACCESS: 'errAccess', NOPLANTNO: 'errPlantNo', BAD_QTY: 'errQty', BAD_PLANT: 'errPlant', BUSY: 'errBusy', BAD_TOKEN: 'errLogin', BAD_NAME: 'errName' };
 const errText = code => ERR[code] ? t(ERR[code]) : `${t('errGeneric')} (${code})`;
 const loginMsg = m => { $('#loginErr').textContent = m || ''; };
 const localTest = /^http:\/\/localhost/.test(API_URL);
@@ -75,8 +77,8 @@ async function setupGoogle() {
     if (!r.ok) return loginMsg(errText(r.error));
     store.set('sess', r.session); enter(name, r.session);
   } });
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches, gw = Math.max(220, Math.min(380, ($('#loginForm').clientWidth || 340) - 44));
-  google.accounts.id.renderButton($('#gbtn'), { theme: dark ? 'filled_black' : 'outline', size: 'large', text: 'continue_with', shape: 'rectangular', logo_alignment: 'left', width: gw, locale: getLang() });
+  const gw = Math.max(220, Math.min(380, ($('#loginForm').clientWidth || 340) - 44));
+  google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', text: 'continue_with', shape: 'rectangular', logo_alignment: 'left', width: gw, locale: getLang() });
   gisReady = true;
 }
 $('#loginForm').addEventListener('submit', async e => {                      // demo or local test backend only: no Google involved
@@ -85,23 +87,80 @@ $('#loginForm').addEventListener('submit', async e => {                      // 
   if (localTest) { const r = await api.login('TEST', name); r.ok ? (store.set('sess', r.session), enter(name, r.session)) : loginMsg(errText(r.error)); }
 });
 async function enter(name, sess) {
-  S.user = name; store.set('user', name); setSession(sess); setStatus('saved');
-  if (!await reload()) return;                                               // reload() sends us back to sign-in if the session is over
-  $('#login').hidden = true; $('#app').hidden = false; render();
+  S.user = name; store.set('user', name); setSession(sess); S.queue = jget('queue_' + name, []); S.sent = {};
+  const cached = isDemo ? null : jget('data', null);                         // start at once with the last list on this phone, then refresh
+  if (cached) { S.data = cached; showApp(); reload().then(ok => { if (ok) refreshView(); }); }
+  else { loginMsg(t('loading')); if (!await reload()) return; showApp(); }
+  if (S.queue.length) flush();
 }
-function leave() { store.set('user', ''); store.set('sess', ''); S.user = ''; S.data = null; setSession(''); closeOverlay(); $('#menu').hidden = true; return showLogin(); }
-setExpiredHandler(() => { S.data = null; store.set('sess', ''); setSession(''); showLogin(); });
+function showApp() { loginMsg(''); $('#login').hidden = true; $('#app').hidden = false; setStatus(S.queue.length ? 'saving' : 'saved'); render(); }
+async function leave() {                                                     // never leave records behind on a shared phone
+  $('#menu').hidden = true;
+  if (S.queue.length) { await flush(); if (S.queue.length) return toast(t('waitSend', S.queue.length)); }
+  store.set('user', ''); store.set('sess', ''); S.user = ''; S.data = null; setSession(''); closeOverlay(); return showLogin();
+}
+setExpiredHandler(code => { store.set('sess', ''); setSession(''); closeOverlay(); showLogin(code === 'NO_ACCESS' ? t('errAccess') : ''); });   // waiting records stay on the phone under the person's name
 
 /* ---------- data ---------- */
-async function reload() {
+let loading = null;
+function reload() { return loading || (loading = doLoad().finally(() => { loading = null; })); }
+async function doLoad() {
   const d = await api.load();
-  if (d && d.ok === false) { if (d.error !== 'SESSION_EXPIRED') { setStatus(d.error === 'OFFLINE' ? 'offline' : 'err'); toast(errText(d.error)); } return false; }
-  S.data = d; setStatus('saved'); return true;
+  if (!d || d.ok === false) { if (d.error !== 'SESSION_EXPIRED' && d.error !== 'NO_ACCESS') { setStatus(d.error === 'OFFLINE' ? 'offline' : 'err'); if (!$('#login').hidden) loginMsg(errText(d.error)); else toast(errText(d.error)); } return false; }
+  S.data = d; if (!isDemo) store.set('data', JSON.stringify(d)); if (!S.queue.length) setStatus('saved'); return true;
+}
+function refreshView() {                                                     // new data: never wipe a form while someone types
+  if ($('#app').hidden || !S.data) return;
+  if (FORM_VIEWS.includes(S.view)) { if (S.syncForm) S.syncForm(); else render(); return; }
+  const top = $('#list').scrollTop; render(); $('#list').scrollTop = top;
 }
 async function refreshNow() {
-  const b = $('#syncBtn'); b.classList.add('spin'); setStatus('saving');
-  const ok = await reload(); b.classList.remove('spin'); if (ok) render();
+  const b = $('#syncBtn'); b.classList.add('spin'); setStatus('saving'); await flush();
+  const ok = await reload(); b.classList.remove('spin'); if (ok) refreshView();
 }
+
+/* ---------- saving: every record goes into a queue on the phone first and is sent in the background ---------- */
+const saveQueue = () => store.set('queue_' + S.user, JSON.stringify(S.queue));
+const newId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+let flushing = null, retryT = 0, backoff = 0, lagT = 0;
+function enqueue(op) {
+  op.id = newId(); op.at = Date.now(); S.queue.push(op); saveQueue();
+  if (op.mark) S.sent[op.mark] = op.at;                                      // hide / mark the row at once, the sheet needs a moment
+  setStatus('saving'); flush();
+}
+function flush() { return flushing || (flushing = doFlush().finally(() => { flushing = null; })); }
+async function doFlush() {
+  clearTimeout(retryT);
+  while (S.queue.length && S.user) {
+    const who = S.user, batch = S.queue.slice(0, 20), now = Date.now();
+    const r = await api.save(batch.map(o => ({ id: o.id, t: o.t, kind: o.kind, rec: o.rec, key: o.key, fp: o.fp, age: Math.max(0, now - o.at) })));
+    if (S.user !== who) return;
+    const res = r.ok ? r.results : [];
+    if (!r.ok || !res.length) {
+      if (r.error === 'SESSION_EXPIRED' || r.error === 'NO_ACCESS') return;
+      backoff = Math.min(60000, backoff ? backoff * 2 : 2000); setStatus(r.error === 'OFFLINE' ? 'offline' : r.error === 'BUSY' ? 'saving' : 'err'); retryT = setTimeout(flush, backoff); return;
+    }
+    backoff = 0;
+    const by = Object.fromEntries(res.map(x => [x.id, x])), failed = [];
+    batch.forEach(o => { const x = by[o.id]; if (x && !x.ok) { failed.push([o, x.error]); if (o.mark) delete S.sent[o.mark]; } });
+    S.queue = S.queue.filter(o => !by[o.id]); saveQueue(); setStatus(S.queue.length ? 'saving' : 'saved');
+    if (failed.length) showFailed(failed);
+  }
+  clearTimeout(lagT); lagT = setTimeout(async () => { if (!S.queue.length && S.user && await reload()) refreshView(); }, 15000);   // the sheets recalculate first
+}
+function showFailed(list) {
+  const rows = list.map(([o, e]) => `<div class="failrow"><b>${esc(o.key || o.rec.plant)}${o.rec ? ' · ' + num(o.rec.qty) : ' → 0'}</b>${o.rec && o.rec.greenhouse ? esc(o.rec.greenhouse) + ' · ' : ''}${esc(errText(e))}</div>`).join('');
+  sheet(t('failTitle'), `<p>${esc(t('failHint'))}</p>${rows}`); refreshView();
+}
+function sheet(title, html) {
+  $('#toast').classList.remove('on');
+  const ov = $('#overlay');
+  ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><header><h2>${esc(title)}</h2><button class="icon-btn sm" type="button" data-x aria-label="${esc(t('close'))}">✕</button></header><div class="body info">${html}</div></div>`;
+  ov.hidden = false; document.body.style.overflow = 'hidden'; ov.onclick = e => { if (e.target === ov || e.target.closest('[data-x]')) closeOverlay(); };
+}
+addEventListener('online', () => { if (S.queue.length) flush(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user && S.queue.length) flush(); });
+setInterval(async () => { if (S.user && !document.hidden && !S.queue.length && $('#overlay').hidden && !$('#app').hidden && await reload()) refreshView(); }, 180000);
 
 /* ---------- shell: header, tabs, list pane ---------- */
 function renderTop() {
@@ -130,6 +189,7 @@ function render() {
 }
 function renderList() {
   const list = $('#list'), head = $('#viewhead');
+  S.syncForm = null;
   if (!S.data) { head.innerHTML = ''; list.innerHTML = `<div class="empty"><b>${esc(t('loading'))}</b></div>`; return; }
   list.scrollTop = 0;
   if (FORM_VIEWS.includes(S.view)) {
@@ -139,7 +199,7 @@ function renderList() {
   const rows = S.view === 'recent' ? recentRows() : auditRows(S.view === 'invAudit' ? 'inv' : 'plug');
   const total = S.view === 'recent' ? S.data.plantings.length : (S.view === 'invAudit' ? S.data.finished : S.data.plugs).filter(r => r.qoh !== 0).length;
   const title = S.view === 'recent' ? t('recent') : t(S.view === 'invAudit' ? 'tabInvAudit' : 'tabPlugAudit');
-  head.innerHTML = `<span>${esc(title)}</span><span>${num(rows.length)} ${esc(t('shown'))} ${num(total)} ${esc(t('rows'))}</span>`;
+  head.innerHTML = `<span class="vt">${esc(title)}<button class="info-btn" type="button" data-info aria-label="${esc(t('info'))}">i</button></span><span>${num(rows.length)} ${esc(t('shown'))} ${num(total)} ${esc(t('rows'))}</span>`;
   list.innerHTML = rows.length ? rows.map(S.view === 'recent' ? recentRow : r => auditRow(r, S.view === 'invAudit' ? 'inv' : 'plug')).join('') : `<div class="empty"><b>${esc(t('noRows'))}</b></div>`;
 }
 
@@ -147,6 +207,7 @@ function renderList() {
 function openMenu() {
   const m = $('#menu'); m.innerHTML = `<div class="info">${esc(t('signedInAs', S.user))}</div>
     <button type="button" data-go="recent">${esc(t('recent'))}</button>
+    <a href="https://cascadetropicals.github.io/ctg-dash-app/">${esc(t('dash'))}</a>
     <button type="button" data-act="lang">${esc(t('langSwitch'))}</button>
     <button type="button" data-act="refresh">${esc(t('refreshNow'))}</button>
     <button type="button" data-act="switch">${esc(t('switchUser'))}</button>
@@ -157,16 +218,26 @@ function openMenu() {
 
 /* ---------- forms: Counting / PlugCounting / LabelCounting ---------- */
 const FORM = {
-  count: { list: d => d.finished.map(r => r.item), label: 'item', gh: true, size: false, onhand: true },
-  plug: { list: d => d.plugs.map(r => r.plant), label: 'plant', gh: true, size: true, onhand: true },
-  label: { list: d => d.finished.map(r => r.item), label: 'item', gh: false, size: false, onhand: false }
+  count: { list: d => d.finished.map(r => r.item).concat(d.items.map(r => r[0])), label: 'item', gh: true, size: false, onhand: true },
+  plug: { list: d => d.plugs.map(r => r.plant).concat(d.plants.map(r => r[0])), label: 'plant', gh: true, size: true, onhand: true },
+  label: { list: d => d.finished.map(r => r.item).concat(d.items.map(r => r[0])), label: 'item', gh: false, size: false, onhand: false }
 };
-function rowFor(kind, name) { const d = S.data, n = String(name).trim().toLowerCase(); return kind === 'plug' ? d.plugs.find(r => r.plant.toLowerCase() === n) : d.finished.find(r => r.item.toLowerCase() === n); }
+function rowFor(kind, name) {                                               // plants without an inventory row yet: quantity on hand stays empty
+  const d = S.data, n = norm(name).trim(), extra = (list, k) => { const x = n && list.find(r => norm(r[0]).trim() === n); return x ? { [k]: x[0], barcode: x[1], plantNo: x[1], qoh: null } : undefined; };
+  return kind === 'plug' ? d.plugs.find(r => norm(r.plant).trim() === n) || extra(d.plants, 'plant') : d.finished.find(r => norm(r.item).trim() === n) || extra(d.items, 'item');
+}
+function countedNote(item) {                                                 // same note as AppSheet "COUNTED TODAY"
+  const n = norm(item).trim(), today = day(Date.now()), hit = S.data.plantings.filter(p => norm(p.plant).trim() === n && countedAt(p) && day(countedAt(p)) === today);
+  return hit.length ? t('already', num(hit.reduce((a, p) => a + p.qty, 0)), [...new Set(hit.map(p => p.loc))].join(', ')) : '';
+}
+const countedAt = p => p.countedAt || S.sent['qc:' + p.key] || null;
+const locKey = kind => 'loc_' + S.user + '_' + kind;                          // the location stays until this person picks another one
 function formView(kind) {
   const c = FORM[kind], d = S.data, req = '<span class="req"> *</span>';
   return `<div class="formpage"><form id="form" novalidate autocomplete="off"><div class="sect" style="overflow:visible">
     <div class="fld"><label for="f-upc">${esc(t('upc'))}</label><input id="f-upc" inputmode="numeric" pattern="[0-9]*"></div>
     <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><input id="f-plant" type="text" autocapitalize="off" role="combobox" aria-autocomplete="list"><div class="opts" id="f-opts" hidden></div></div></div>
+    ${kind === 'count' ? '<div class="already" id="f-already" hidden></div>' : ''}
     <div class="fld" id="w-qty"><label for="f-qty">${esc(t(kind === 'plug' ? 'qtyPlug' : 'qty'))}${req}</label><div class="stepper"><button type="button" data-step="-1" aria-label="−">−</button><input id="f-qty" inputmode="numeric" pattern="[0-9]*"><button type="button" data-step="1" aria-label="+">+</button></div></div>
     ${c.onhand ? `<div class="fld ro"><label for="f-oh">${esc(t('onHand'))}</label><input id="f-oh" readonly tabindex="-1"></div>` : ''}
     ${c.gh ? `<div class="fld"><label for="f-gh">${esc(t('greenhouse'))}</label><select id="f-gh"><option value="">${esc(t('chooseOne'))}</option>${d.greenhouses.map(g => `<option>${esc(g)}</option>`).join('')}</select></div>` : ''}
@@ -176,17 +247,23 @@ function formView(kind) {
 }
 function bindForm(kind) {
   const f = $('#form'), plant = $('#f-plant'), upc = $('#f-upc'), oh = $('#f-oh'), opts = $('#f-opts'), qtyEl = $('#f-qty');
-  const names = FORM[kind].list(S.data).slice().sort((a, b) => a.localeCompare(b));
-  const sync = () => { const r = rowFor(kind, plant.value); if (oh) oh.value = r ? num(r.qoh) : ''; };
+  let names = [], from = null;
+  const allNames = () => { if (from !== S.data) { from = S.data; names = [...new Set(FORM[kind].list(S.data))].sort((a, b) => a.localeCompare(b)); } return names; };
+  const sync = () => {
+    const r = rowFor(kind, plant.value); if (oh) oh.value = r && r.qoh != null ? num(r.qoh) : '';
+    const al = $('#f-already'); if (al) { const m = r ? countedNote(r.item) : ''; al.textContent = m; al.hidden = !m; }
+  };
+  S.syncForm = sync;
+  const gh = $('#f-gh'), last = gh && store.get(locKey(kind)); if (last && [...gh.options].some(o => o.value === last)) gh.value = last;
   let hi = -1;
   const showOpts = () => {                                                  // typeahead like Planting's plant picker
-    const q = norm(plant.value).trim(), hits = (q ? names.filter(n => norm(n).includes(q)) : names).slice(0, 40);
+    const q = norm(plant.value).trim(), w = q.split(/\s+/), hits = (q ? allNames().filter(n => { const x = norm(n); return w.every(y => x.includes(y)); }) : allNames()).slice(0, 40);
     if (!hits.length || (hits.length === 1 && norm(hits[0]) === q)) { opts.hidden = true; return; }
     opts.innerHTML = hits.map((n, i) => `<div class="opt" role="option" data-v="${esc(n)}">${esc(n)}</div>`).join(''); opts.hidden = false; hi = -1;
   };
   const pick = v => { plant.value = v; opts.hidden = true; sync(); qtyEl.focus(); };
   plant.addEventListener('input', () => { sync(); showOpts(); });
-  plant.addEventListener('focus', showOpts);
+  plant.addEventListener('focus', () => { if (plant.value.trim()) showOpts(); }); plant.addEventListener('click', showOpts);   // after a save the field is ready to type, the list stays closed so the location is visible
   plant.addEventListener('keydown', e => {
     const os = [...opts.querySelectorAll('.opt')]; if (opts.hidden || !os.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + os.length) % os.length; os.forEach((o, i) => o.classList.toggle('on', i === hi)); os[hi].scrollIntoView({ block: 'nearest' }); }
@@ -198,27 +275,28 @@ function bindForm(kind) {
   f.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => { qtyEl.value = Math.max(0, Number(qtyEl.value || 0) + Number(b.dataset.step)); }));
   if (S.prefill && kind === 'count') {            // arriving from Recent Plantings
     const pf = S.prefill; S.prefill = null; plant.value = pf.plant; qtyEl.value = pf.qty; $('#f-notes').value = pf.notes;
-    const gh = $('#f-gh'); if (gh && [...gh.options].some(o => o.value === pf.gh)) gh.value = pf.gh; sync();
+    if ([...gh.options].some(o => o.value === pf.gh)) gh.value = pf.gh; f.dataset.pre = '1'; sync();
   }
   upc.addEventListener('input', () => {                                  // scanning a UPC fills the plant (Forms DD lookup)
-    const v = upc.value.trim(); if (v.length < (kind === 'plug' ? 3 : 6)) return;
-    const r = kind === 'plug' ? S.data.plugs.find(x => x.barcode === v) : S.data.finished.find(x => x.barcode === v);
-    if (r) { plant.value = kind === 'plug' ? r.plant : r.item; sync(); qtyEl.focus(); }
+    const v = upc.value.trim(); if (!v) return;
+    const r = kind === 'plug' ? S.data.plugs.find(x => x.barcode === v) : S.data.finished.find(x => x.barcode === v), x = r || (kind === 'plug' ? S.data.plants : S.data.items).find(y => y[1] === v);
+    if (x) { plant.value = r ? (kind === 'plug' ? r.plant : r.item) : x[0]; opts.hidden = true; sync(); if (kind !== 'plug') qtyEl.focus(); }
+    else { plant.value = ''; sync(); }                                     // half-typed or unknown number: never keep an older match
   });
-  f.addEventListener('submit', async e => {
-    e.preventDefault(); if (S.busy) return;
+  f.addEventListener('submit', e => {
+    e.preventDefault();
     const r = rowFor(kind, plant.value), qty = qtyEl.value.trim();
     $('#w-plant').classList.toggle('bad', !r); $('#w-qty').classList.toggle('bad', !/^\d+$/.test(qty));
     if (!r) return toast(t('errPlant')); if (!/^\d+$/.test(qty)) return toast(t('errQty'));
     if (kind === 'plug' && !r.plantNo) return toast(t('errPlantNo'));
     const rec = { plant: kind === 'plug' ? r.plant : r.item, qty: Number(qty), upc: upc.value.trim(), by: S.user, notes: $('#f-notes').value.trim(),
       greenhouse: $('#f-gh')?.value || '', size: $('#f-size')?.value || '' };
-    S.busy = true; $('#f-save').disabled = true; setStatus('saving');
-    const res = await api.addCount(kind === 'label' ? 'label' : kind, rec);
-    S.busy = false;
-    if (!res.ok) { setStatus(res.error === 'OFFLINE' ? 'offline' : 'err'); $('#f-save').disabled = false; return toast(errText(res.error)); }
-    setStatus('saved'); if (kind !== 'label') await reload();
-    toast(`${t('saved')}: ${rec.plant} · ${num(rec.qty)}`); render(); $('#f-upc')?.focus();
+    if (gh && !f.dataset.pre) store.set(locKey(kind), rec.greenhouse);
+    const qc = /^Quick Count (.+)$/.exec(rec.notes);
+    enqueue({ t: 'count', kind, rec, mark: qc ? 'qc:' + qc[1] : '' });
+    toast(`${t('saved')}: ${rec.plant} · ${num(rec.qty)}${rec.greenhouse ? ' · ' + rec.greenhouse : ''}`);
+    if (f.dataset.pre) { S.view = 'recent'; return render(); }                // back to the list, like AppSheet
+    render(); $('#f-plant').focus();
   });
 }
 
@@ -229,6 +307,7 @@ function auditRows(kind) {
   const src = kind === 'inv' ? d.finished : d.plugs;
   return src.filter(r => {
     if (r.qoh === 0) return false;
+    if (Date.now() - (S.sent['zero:' + kind + ':' + (kind === 'inv' ? r.item : r.plant)] || 0) < 6e5) return false;   // just set to 0 here, the sheet is still recalculating
     if (kind === 'inv' && r.lastNote === 'zero') return false;           // already zeroed by this action
     if (f.has(NOT45) && !(r.lastCount < lim && (r.lastPlant == null || r.lastPlant < lim))) return false;
     if (kind === 'inv') for (const s of ['2in', '4in', '6in']) if (f.has(s) && r.size !== s) return false;   // AppSheet ANDs every chip
@@ -245,17 +324,16 @@ function auditRow(r, kind) {
     <div class="tx"><div class="t1">${esc(name)}</div><div class="t2 wrap">${meta.join('')}</div></div><div class="qty ${neg ? 'neg' : ''}">${num(r.qoh)}</div></div>`;
 }
 async function zeroRow(kind, name, fp) {
-  if (S.busy) return; if (!await ask(t(kind === 'inv' ? 'setZeroQ' : 'setZeroPlugQ', name))) return;
-  S.busy = true; setStatus('saving'); const res = await api.setZero(kind === 'inv' ? 'finished' : 'plug', name, fp, S.user); S.busy = false;
-  if (!res.ok) { await reload(); render(); setStatus('err'); return toast(errText(res.error)); }
-  await reload(); render(); toast(`${t('saved')}: ${name} → 0`);
+  if (!await ask(t(kind === 'inv' ? 'setZeroQ' : 'setZeroPlugQ', name))) return;
+  enqueue({ t: 'zero', kind: kind === 'inv' ? 'finished' : 'plug', key: name, fp, mark: 'zero:' + kind + ':' + name });
+  refreshView(); toast(`${t('saved')}: ${name} → 0`);
 }
 
 /* ---------- menu view: Recent Plantings (last 21 days, built by the sheet) ---------- */
 function recentRows() {
   const d = S.data, q = norm(S.q).trim();
   return d.plantings.filter(p => (S.rp.size === 'All' || p.size === S.rp.size) && (S.rp.loc === 'All' || p.loc === S.rp.loc) && (!q || norm([p.plant, p.loc, p.employee].join(' ')).includes(q)))
-    .sort((a, b) => (a.countedAt || 0) - (b.countedAt || 0) || b.plantedAt - a.plantedAt);     // uncounted first, newest planted first
+    .sort((a, b) => (countedAt(a) || 0) - (countedAt(b) || 0) || b.plantedAt - a.plantedAt);     // uncounted first, newest planted first
 }
 function renderFbar() {
   const d = S.data, sizes = ['All', ...new Set(d.plantings.map(p => p.size))], locs = ['All', ...new Set(d.plantings.map(p => p.loc))].sort((a, b) => a === 'All' ? -1 : b === 'All' ? 1 : a.localeCompare(b));
@@ -263,9 +341,22 @@ function renderFbar() {
   $('#fbar').innerHTML = sel('rp-size', t('rpSize'), sizes, S.rp.size) + sel('rp-loc', t('rpLoc'), locs, S.rp.loc);
 }
 function recentRow(p) {
-  return `<div class="row ${p.countedAt ? 'done' : ''}" role="listitem" ${p.countedAt ? '' : `data-use="${esc(p.key)}"`} data-q="${p.qty}" data-p="${esc(p.plant)}" data-l="${esc(p.loc)}"><div class="sz">${esc(p.size)}</div>
-    <div class="tx"><div class="t1">${esc(p.plant)}</div><div class="t2 wrap"><span>${esc(t('rpLoc'))} <b>${esc(p.loc)}</b></span><span>${esc(t('planted'))} <b>${esc(fmt(p.plantedAt))}</b></span><span>${esc(t('by'))} <b>${esc(p.employee)}</b></span>${p.countedAt ? `<span class="tag green">${esc(t('counted'))} · ${esc(fmt(p.countedAt))}</span>` : ''}</div></div>
-    <div class="qty">${num(p.qty)}</div></div>`;
+  const at = countedAt(p);
+  return `<div class="row ${at ? 'done' : ''}" role="listitem" ${at ? '' : `data-use="${esc(p.key)}"`} data-q="${p.qty}" data-p="${esc(p.plant)}" data-l="${esc(p.loc)}"><div class="sz">${esc(p.size)}</div>
+    <div class="tx"><div class="t1">${esc(p.plant)}</div><div class="t2 wrap"><span>${esc(t('rpLoc'))} <b>${esc(p.loc)}</b></span><span>${esc(t('planted'))} <b>${esc(fmt(p.plantedAt))}</b></span><span>${esc(t('by'))} <b>${esc(p.employee)}</b></span>${at ? `<span class="tag green">${esc(t('counted'))} · ${esc(fmt(at))}</span>` : ''}</div></div>
+    <div class="qty">${num(p.qty)}</div>${at ? '' : `<button class="qc" type="button" data-quick="${esc(p.key)}" aria-label="${esc(t('quick'))}"><svg viewBox="0 0 24 24"><path d="M5 13l4.5 4.5L19 7"/></svg></button>`}</div>`;
+}
+function quickCount(key) {                                                   // one tap, no question, like AppSheet "Quick count"
+  const p = S.data.plantings.find(x => x.key === key); if (!p || countedAt(p)) return;
+  enqueue({ t: 'count', kind: 'count', rec: { plant: p.plant, qty: p.qty, upc: '', by: S.user, greenhouse: p.loc, size: '', notes: 'Quick Count ' + p.key }, mark: 'qc:' + p.key });
+  toast(`${t('saved')}: ${p.plant} · ${num(p.qty)} · ${p.loc}`); refreshView();
+}
+function showInfo() {
+  const v = S.view, on = v === 'recent' ? [S.rp.size, S.rp.loc].filter(x => x !== 'All') : [...S.f[v === 'invAudit' ? 'inv' : 'plug']].map(id => t({ [NOT45]: 'fNot45', [NEG]: 'fNeg', '2in': 'f2', '4in': 'f4', '6in': 'f6' }[id]));
+  const rows = v === 'recent' ? recentRows() : auditRows(v === 'invAudit' ? 'inv' : 'plug'), all = v === 'recent' ? S.data.plantings : (v === 'invAudit' ? S.data.finished : S.data.plugs);
+  const lines = [...(v === 'recent' ? t('infoRecent', day(Date.now() - 21 * DAY)) : t(v === 'invAudit' ? 'infoInv' : 'infoPlug', day(Date.now() - 45 * DAY))), t('infoFilters', on.join(', ') || t('none'))];
+  if (S.q.trim()) lines.push(t('infoSearch', S.q.trim())); lines.push(t('infoShown', num(rows.length), num(all.length)));
+  sheet(t({ recent: 'recent', invAudit: 'tabInvAudit', plugAudit: 'tabPlugAudit' }[v]), lines.map(l => `<p>${esc(l)}</p>`).join(''));
 }
 async function useRow(el) {                    // like AppSheet: confirm, then the Counting form opens pre-filled; the user saves it
   const { use, q, p, l } = el.dataset;
@@ -283,6 +374,8 @@ document.addEventListener('click', async e => {
   if (d.tab) { S.view = d.tab; S.q = ''; return render(); }
   if (d.chip) { const s = S.f[d.kind]; s.has(d.chip) ? s.delete(d.chip) : s.add(d.chip); return render(); }
   if (d.zero !== undefined) return zeroRow(S.view === 'invAudit' ? 'inv' : 'plug', d.zero, d.fp);
+  if (d.quick) return quickCount(d.quick);
+  if (d.info !== undefined) return showInfo();
   if (d.use) return useRow(el);
   if (d.go) { $('#menu').hidden = true; S.view = d.go; S.q = ''; return render(); }
   if (d.lang && el.closest('#loginForm')) { setLang(d.lang); store.set('lang', d.lang); return translateLogin(); }

@@ -33,12 +33,12 @@ const norm = s => String(s || '').trim().toLowerCase();
 
 export const demo = {
   async names() { return NAMES.slice(); },
-  async load() { return clone({ finished, plugs, plantings, greenhouses: GREENHOUSES }); },
+  async load() { return clone({ ok: true, items: [['Aloe nueva - 4in', '860009999999']], plants: [['Aloe nueva', '9999']], finished, plugs, plantings, greenhouses: GREENHOUSES }); },
+  async save(ops) { const results = []; for (const o of ops) { const r = o.t === 'zero' ? await demo.setZero(o.kind, o.key, o.fp) : await demo.addCount(o.kind, o.rec); results.push({ id: o.id, ...r }); } return { ok: true, results }; },
   // Every write carries what the user saw (fp). The backend writes only if the row still matches (playbook 4.4).
   async addCount(kind, rec) {
     const list = kind === 'plug' ? plugs : finished; const row = list.find(r => norm(kind === 'plug' ? r.plant : r.item) === norm(rec.plant));
-    if (kind === 'plug' && !row) return { ok: false, error: 'NOPLANTNO' };
-    const w = { kind, at: Date.now(), by: rec.by, ...rec }; writes.push(w);
+        const w = { kind, at: Date.now(), by: rec.by, ...rec }; writes.push(w);
     if (row) { row.qoh = Number(rec.qty); row.lastCount = w.at; row.lastNote = rec.notes || ''; }
     const qc = /^Quick Count (.+)$/.exec(rec.notes || ''); const pl = qc && plantings.find(x => x.key === qc[1]);   // the sheet formula marks it counted
     if (pl) pl.countedAt = w.at;

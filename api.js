@@ -14,7 +14,7 @@ async function post(action, body) {
   catch (e) { return { ok: false, error: 'OFFLINE' }; }
   let j;
   try { j = await r.json(); } catch (e) { return { ok: false, error: 'BAD_RESPONSE' }; }
-  if (j && j.error === 'SESSION_EXPIRED') onExpired();       // session over: the app goes back to sign-in
+  if (j && (j.error === 'SESSION_EXPIRED' || (j.error === 'NO_ACCESS' && action !== 'login'))) onExpired(j.error);       // session over: the app goes back to sign-in
   return j || { ok: false, error: 'BAD_RESPONSE' };
 }
 
@@ -22,6 +22,5 @@ export const api = {
   names: async () => isDemo ? demo.names() : ((await post('cfg', {})).names || []),
   login: (idToken, name) => post('login', { idToken, name }),
   load: () => isDemo ? demo.load() : post('load', {}),
-  addCount: (kind, rec) => isDemo ? demo.addCount(kind, rec) : post('addCount', { kind, rec }),
-  setZero: (kind, key, fp, by) => isDemo ? demo.setZero(kind, key, fp, by) : post('setZero', { kind, key, fp })
+  save: ops => isDemo ? demo.save(ops) : post('save', { ops })
 };
