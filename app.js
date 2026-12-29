@@ -32,6 +32,7 @@ function setStatus(s) { S.status = s; const p = $('#pill'); p.className = 'pill 
 function closeOverlay() { const ov = $('#overlay'); ov.hidden = true; ov.textContent = ''; document.body.style.overflow = ''; ov.onclick = null; }
 function ask(question, yesLabel) {                                         // same dialog as Planting's choice sheets
   return new Promise(res => {
+    $('#toast').classList.remove('on');                                     // a message must not cover the answer
     const ov = $('#overlay'), t0 = Date.now(), done = v => { if (v && Date.now() - t0 < 400) return; closeOverlay(); res(v); };   // a double tap on a row must not answer Yes
     ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><header><h2>${esc(question)}</h2><button class="icon-btn" type="button" data-r="0" aria-label="Close">✕</button></header>
       <div class="body choices"><button class="btn primary big choice" type="button" data-r="1">${esc(yesLabel || t('yes'))}</button><button class="btn big choice plain" type="button" data-r="0">${esc(t('no'))}</button></div></div>`;
@@ -199,7 +200,7 @@ function renderList() {
   const list = $('#list'), head = $('#viewhead');
   S.syncForm = null;
   if (!S.data) { head.innerHTML = ''; list.innerHTML = `<div class="empty"><b>${esc(t('loading'))}</b></div>`; return; }
-  list.scrollTop = 0;
+  list.scrollTop = 0; list.scrollLeft = 0;
   if (FORM_VIEWS.includes(S.view)) {
     head.innerHTML = `<span>${esc(t({ count: 'tabCount', plug: 'tabPlug', label: 'tabLabel' }[S.view]))}</span><span></span>`;
     list.innerHTML = formView(S.view); bindForm(S.view); return;
@@ -207,9 +208,8 @@ function renderList() {
   const rows = S.view === 'recent' ? recentRows() : auditRows(S.view === 'invAudit' ? 'inv' : 'plug');
   const total = S.view === 'recent' ? S.data.plantings.length : (S.view === 'invAudit' ? S.data.finished : S.data.plugs).filter(r => r.qoh !== 0).length;
   const title = S.view === 'recent' ? t('recent') : t(S.view === 'invAudit' ? 'tabInvAudit' : 'tabPlugAudit');
-  head.innerHTML = `<span class="vt">${esc(title)}<button class="info-btn" type="button" data-info aria-label="${esc(t('info'))}">i</button></span><span>${num(rows.length)} ${esc(t('shown'))} ${num(total)} ${esc(t('rows'))}</span>`;
+  head.innerHTML = `<span class="vt">${esc(S.view === 'recent' ? title : t('hintZero'))}<button class="info-btn" type="button" data-info aria-label="${esc(t('info'))}">i</button></span><span>${num(rows.length)} ${esc(t('shown'))} ${num(total)} ${esc(t('rows'))}</span>`;
   const kind = S.view === 'recent' ? 'recent' : S.view === 'invAudit' ? 'inv' : 'plug';
-  head.innerHTML += `<div class="hint">${esc(t(kind === 'recent' ? 'hintRecent' : 'hintZero'))}</div>`;
   list.innerHTML = rows.length ? `<div class="tb ${kind}" role="table">${tableHead(kind)}${rows.map(r => kind === 'recent' ? recentRow(r) : auditRow(r, kind)).join('')}</div>` : `<div class="empty"><b>${esc(t('noRows'))}</b></div>`;
 }
 
