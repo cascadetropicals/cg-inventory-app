@@ -1,7 +1,7 @@
 // Spanish first (workers), English second.
 const T = {
   es: {
-    tagline: 'Conteos de inventario del equipo del invernadero', whoWorking: '¿Quién está trabajando?', chooseName: 'Elige tu nombre…', cont: 'Continuar',
+    tagline: 'Conteos de inventario del equipo del invernadero', whoWorking: '¿Quién está trabajando?', chooseName: 'Elige tu nombre…', otherName: 'Otro nombre…', typeName: 'Escribe tu nombre', cont: 'Continuar',
     signedInAs: n => `Sesión iniciada como ${n}`, langSwitch: 'Idioma: Español → English', refreshNow: 'Actualizar ahora', search: 'Buscar', menuTitle: 'Menú',
     stSaved: 'Guardado', stSaving: 'Guardando…', stErr: 'Problema – toca para reintentar', stOffline: 'Sin conexión – toca para reintentar', all2: 'Todos', pickFirst: 'Primero elige tu nombre, luego entra con Google.',
     appName: 'Inventario CG', demo: 'DEMO: datos de prueba. Nada se guarda en las hojas.',
@@ -33,7 +33,7 @@ const T = {
     errBusy: 'El sistema está ocupado. Intenta en unos segundos.', errGeneric: 'Algo salió mal. Intenta de nuevo.', testSignin: 'Entrar (prueba local)', noNames: 'No se pudo cargar la lista de nombres.'
   },
   en: {
-    tagline: 'Inventory counts for the greenhouse team', whoWorking: 'Who is working?', chooseName: 'Choose your name…', cont: 'Continue',
+    tagline: 'Inventory counts for the greenhouse team', whoWorking: 'Who is working?', chooseName: 'Choose your name…', otherName: 'Other name…', typeName: 'Type your name', cont: 'Continue',
     signedInAs: n => `Signed in as ${n}`, langSwitch: 'Language: English → Español', refreshNow: 'Refresh now', search: 'Search', menuTitle: 'Menu',
     stSaved: 'Saved', stSaving: 'Saving…', stErr: 'Problem – tap to retry', stOffline: 'Offline – tap to retry', all2: 'All', pickFirst: 'Choose your name first, then sign in with Google.',
     appName: 'CG Inventory', demo: 'DEMO: test data. Nothing is saved to the sheets.',

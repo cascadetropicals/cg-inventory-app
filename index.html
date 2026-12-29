@@ -8,8 +8,8 @@
 <title>Inventario CG</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=5">
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=6">
+<link rel="stylesheet" href="app.css?v=6">
 </head>
 <body>
 <div id="app" class="app" hidden>
@@ -50,12 +50,13 @@
     <p class="sub" id="loginSub"></p>
     <div class="langsw" role="group" aria-label="Language"><button type="button" data-lang="es" aria-pressed="true">Español</button><button type="button" data-lang="en" aria-pressed="false">English</button></div>
     <label id="nameStep"><span id="nameLbl"></span><select id="nameSel"></select></label>
+    <label id="otherStep" hidden><span id="otherLbl"></span><input id="nameOther" type="text" maxlength="40" autocapitalize="words" autocomplete="off"></label>
     <p id="loginErr" class="err" role="alert"></p>
     <div id="gbox" hidden><div id="gbtn"></div></div>
     <button class="btn primary" type="submit" id="loginGo" hidden></button>
   </form>
 </div>
 <noscript>This app needs JavaScript.</noscript>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

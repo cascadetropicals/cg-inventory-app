@@ -44,6 +44,11 @@ function ask(question, yesLabel) {                                         // sa
 /* ---------- sign-in: choose your name, then Google (demo: a Continue button) ---------- */
 const ERR = { OFFLINE: 'errOffline', BAD_RESPONSE: 'errOffline', CHANGED: 'errChanged', COUNTED: 'errCounted', BAD_LOCATION: 'errLoc', NO_ACCESS: 'errAccess', NOPLANTNO: 'errPlantNo', BAD_QTY: 'errQty', BAD_PLANT: 'errPlant', BUSY: 'errBusy', BAD_TOKEN: 'errLogin', BAD_NAME: 'errName' };
 const errText = code => ERR[code] ? t(ERR[code]) : `${t('errGeneric')} (${code})`;
+const pickedName = () => {                                                   // from the list, or typed under "Other name"
+  const v = $('#nameSel').value; if (v !== '*') return v;
+  const n = $('#nameOther').value.replace(/\s+/g, ' ').trim(); if (n.length < 2) return '';
+  return [...$('#nameSel').options].map(o => o.value).find(o => o.toLowerCase() === n.toLowerCase()) || n;
+};
 const loginMsg = m => { $('#loginErr').textContent = m || ''; };
 const localTest = /^http:\/\/localhost/.test(API_URL);
 let gisLoad, gisReady = false;
@@ -51,6 +56,7 @@ const loadGis = () => gisLoad || (gisLoad = new Promise((res, rej) => { const s 
 function translateLogin() {
   $('#loginTitle').textContent = t('appName'); $('#loginSub').textContent = t('tagline'); $('#nameLbl').textContent = t('whoWorking');
   const first = $('#nameSel').options[0]; if (first) first.textContent = t('chooseName');
+  const oth = $('#nameSel').querySelector('option[value="*"]'); if (oth) oth.textContent = t('otherName'); $('#otherLbl').textContent = t('typeName');
   $('#loginGo').textContent = localTest ? t('testSignin') : t('cont');
   document.querySelectorAll('#loginForm [data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === getLang())));
 }
@@ -61,10 +67,11 @@ async function showLogin(msg) {
   else { try { names = JSON.parse(store.get('names') || '[]'); } catch (e) { names = []; } }          // remembered list works offline
   const sel = $('#nameSel'); sel.textContent = '';
   const add = (v, txt) => { const o = document.createElement('option'); o.value = v; o.textContent = txt; sel.append(o); };
-  add('', t('chooseName')); names.forEach(n => add(n, n));
+  add('', t('chooseName')); names.forEach(n => add(n, n)); add('*', t('otherName')); $('#otherStep').hidden = true; $('#nameOther').value = '';
   if (!names.length) loginMsg(t('noNames'));
-  sel.onchange = () => {
-    loginMsg(''); const has = !!sel.value;
+  sel.onchange = $('#nameOther').oninput = e => {
+    const other = sel.value === '*'; $('#otherStep').hidden = !other; if (other && e.target === sel) $('#nameOther').focus();
+    loginMsg(''); const has = !!pickedName();
     if (isDemo || localTest) { $('#gbox').hidden = true; $('#loginGo').hidden = !has; } else { $('#gbox').hidden = !has; if (has) setupGoogle(); }
   };
   translateLogin();
@@ -73,7 +80,7 @@ async function setupGoogle() {
   if (gisReady) return;
   try { await loadGis(); } catch (e) { return loginMsg(t('errOffline')); }
   google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, auto_select: false, cancel_on_tap_outside: false, callback: async resp => {
-    const name = $('#nameSel').value; if (!name) return loginMsg(t('pickFirst'));
+    const name = pickedName(); if (!name) return loginMsg(t('pickFirst'));
     loginMsg(t('signingIn')); const r = await api.login(resp.credential, name);
     if (!r.ok) return loginMsg(errText(r.error));
     store.set('sess', r.session); enter(name, r.session);
@@ -83,7 +90,7 @@ async function setupGoogle() {
   gisReady = true;
 }
 $('#loginForm').addEventListener('submit', async e => {                      // demo or local test backend only: no Google involved
-  e.preventDefault(); const name = $('#nameSel').value; if (!name) return;
+  e.preventDefault(); const name = pickedName(); if (!name) return;
   if (isDemo) return enter(name, '');
   if (localTest) { const r = await api.login('TEST', name); r.ok ? (store.set('sess', r.session), enter(name, r.session)) : loginMsg(errText(r.error)); }
 });
