@@ -22,5 +22,6 @@ export const api = {
   names: async () => isDemo ? demo.names() : ((await post('cfg', {})).names || []),
   login: (idToken, name) => post('login', { idToken, name }),
   load: () => isDemo ? demo.load() : post('load', {}),
+  feedback: b => isDemo ? Promise.resolve({ ok: true }) : post('feedback', b),
   save: ops => isDemo ? demo.save(ops) : post('save', { ops })
 };

@@ -2,6 +2,7 @@ import { VERSION, TZ, API_URL, GOOGLE_CLIENT_ID } from './config.js';
 import { api, isDemo, setSession, setExpiredHandler } from './api.js';
 import { t, setLang, getLang } from './i18n.js';
 import { startScan, preload } from './scan.js';
+import { startFeedback, showFeedback } from './feedback.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -220,6 +221,7 @@ function openMenu() {
     <a href="https://cascadetropicals.github.io/ctg-dash-app/">${esc(t('dash'))}</a>
     <button type="button" data-act="lang">${esc(t('langSwitch'))}</button>
     <button type="button" data-act="refresh">${esc(t('refreshNow'))}</button>
+    <button type="button" data-act="feedback">${esc(t('fbTitle'))}</button>
     <button type="button" data-act="switch">${esc(t('switchUser'))}</button>
     <div class="info">${esc(VERSION)}${isDemo ? ' · demo' : ''}</div>`;
   m.hidden = false;
@@ -434,7 +436,7 @@ async function useRow(el) {                    // like AppSheet: confirm, then t
 /* ---------- events ---------- */
 document.addEventListener('click', e => { const o = $('#f-opts'); if (o && !o.hidden && !e.target.closest('.ta,#f-scan,#overlay')) { o.hidden = true; o.closest('.ta').classList.remove('open'); fitPicker(); } });   // tap outside closes the plant list
 document.addEventListener('click', async e => {
-  const el = e.target.closest('button'); if (!el) return;
+  const el = e.target.closest('button'); if (!el || el.closest('#fb')) return;
   const d = el.dataset;
   if (el.id === 'userBtn') { e.stopPropagation(); return openMenu(); }
   if (el.id === 'syncBtn' || el.id === 'pill') return refreshNow();
@@ -450,6 +452,7 @@ document.addEventListener('click', async e => {
   if (d.lang && el.closest('#loginForm')) { setLang(d.lang); store.set('lang', d.lang); return translateLogin(); }
   if (d.act === 'lang') { $('#menu').hidden = true; const l = getLang() === 'es' ? 'en' : 'es'; setLang(l); store.set('lang', l); return render(); }
   if (d.act === 'refresh') { $('#menu').hidden = true; return refreshNow(); }
+  if (d.act === 'feedback') { $('#menu').hidden = true; return showFeedback(false); }
   if (d.act === 'switch') return leave();
 });
 document.addEventListener('change', e => {
@@ -459,6 +462,7 @@ $('#search').addEventListener('input', e => { S.q = e.target.value; $('#clearSea
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#menu').hidden = true; if (!$('#overlay').hidden) $('#overlay').click(); } });
 
 /* ---------- start ---------- */
+startFeedback({ sheet: x => sheet(x, ''), close: closeOverlay, toast, idle: () => !!S.user && !!S.data && !$('#app').hidden && $('#overlay').hidden && !S.queue.length && navigator.onLine && !$('#f-plant')?.value && !$('#f-qty')?.value });
 setLang(store.get('lang') || 'es');
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
