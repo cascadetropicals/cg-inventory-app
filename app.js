@@ -120,7 +120,7 @@ async function doLoad() {
 function refreshView() {                                                     // new data: never wipe a form while someone types
   if ($('#app').hidden || !S.data) return;
   if (FORM_VIEWS.includes(S.view)) { if (S.syncForm) S.syncForm(); else render(); return; }
-  const top = $('#list').scrollTop; render(); $('#list').scrollTop = top;
+  const l = $('#list'), top = l.scrollTop, left = l.scrollLeft; render(); l.scrollTop = top; l.scrollLeft = left;
 }
 async function refreshNow() {
   const b = $('#syncBtn'); b.classList.add('spin'); setStatus('saving'); await flush();
@@ -186,7 +186,7 @@ const FORM_VIEWS = ['count', 'plug', 'label'];
 function render() {
   renderTop();
   const form = FORM_VIEWS.includes(S.view), recent = S.view === 'recent', audit = S.view === 'invAudit' || S.view === 'plugAudit';
-  $('#main').classList.add('single');
+  $('#main').classList.add('single'); $('#main').classList.toggle('wide', !form);
   $('#searchbar').hidden = form; $('#fbar').hidden = !recent; $('#chips').hidden = !audit;
   if (document.activeElement !== $('#search')) $('#search').value = S.q; $('#clearSearch').hidden = !S.q;
   const kind = S.view === 'invAudit' ? 'inv' : 'plug';
@@ -208,7 +208,9 @@ function renderList() {
   const total = S.view === 'recent' ? S.data.plantings.length : (S.view === 'invAudit' ? S.data.finished : S.data.plugs).filter(r => r.qoh !== 0).length;
   const title = S.view === 'recent' ? t('recent') : t(S.view === 'invAudit' ? 'tabInvAudit' : 'tabPlugAudit');
   head.innerHTML = `<span class="vt">${esc(title)}<button class="info-btn" type="button" data-info aria-label="${esc(t('info'))}">i</button></span><span>${num(rows.length)} ${esc(t('shown'))} ${num(total)} ${esc(t('rows'))}</span>`;
-  list.innerHTML = rows.length ? rows.map(S.view === 'recent' ? recentRow : r => auditRow(r, S.view === 'invAudit' ? 'inv' : 'plug')).join('') : `<div class="empty"><b>${esc(t('noRows'))}</b></div>`;
+  const kind = S.view === 'recent' ? 'recent' : S.view === 'invAudit' ? 'inv' : 'plug';
+  head.innerHTML += `<div class="hint">${esc(t(kind === 'recent' ? 'hintRecent' : 'hintZero'))}</div>`;
+  list.innerHTML = rows.length ? `<div class="tb ${kind}" role="table">${tableHead(kind)}${rows.map(r => kind === 'recent' ? recentRow(r) : auditRow(r, kind)).join('')}</div>` : `<div class="empty"><b>${esc(t('noRows'))}</b></div>`;
 }
 
 /* ---------- menu (user button), like Planting ---------- */
@@ -245,7 +247,7 @@ function formView(kind) {
   const c = FORM[kind], d = S.data, req = '<span class="req"> *</span>';
   return `<div class="formpage"><form id="form" novalidate autocomplete="off"><div class="sect" style="overflow:visible">
     <div class="fld"><label for="f-upc">${esc(t('upc'))}</label><div class="upcbox"><input id="f-upc" inputmode="numeric" pattern="[0-9]*"><button class="scanbtn" type="button" id="f-scan" aria-label="${esc(t('scan'))}"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.5 8v8M14 8v8M17 8v8"/></svg></button></div></div>
-    <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><input id="f-plant" type="text" autocapitalize="off" role="combobox" aria-autocomplete="list"><div class="opts" id="f-opts" hidden></div></div></div>
+    <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><div class="tahead"><b>${esc(t(c.label === 'item' ? 'item' : 'plant'))}</b><button class="icon-btn sm" type="button" id="f-close" aria-label="${esc(t('close'))}">✕</button></div><input id="f-plant" type="text" autocapitalize="off" role="combobox" aria-autocomplete="list"><div class="opts" id="f-opts" hidden></div></div></div>
     ${kind === 'count' ? '<div class="already" id="f-already" hidden></div>' : ''}
     <div class="fld" id="w-qty"><label for="f-qty">${esc(t(isPlug(kind) ? 'qtyPlug' : 'qty'))}${req}</label><div class="stepper"><button type="button" data-step="-1" aria-label="−">−</button><input id="f-qty" inputmode="numeric" pattern="[0-9]*"><button type="button" data-step="1" aria-label="+">+</button></div></div>
     ${c.onhand ? `<div class="fld ro"><label for="f-oh">${esc(t('onHand'))}</label><input id="f-oh" readonly tabindex="-1"></div>` : ''}
@@ -254,6 +256,12 @@ function formView(kind) {
     <div class="fld"><label for="f-notes">${esc(t('notes'))}</label><textarea id="f-notes"></textarea></div>
   </div><div class="saveRow"><button class="btn primary big" type="submit" id="f-save">${esc(t('save'))}</button></div></form></div>`;
 }
+const isPhone = () => innerWidth < 900;
+function fitPicker() {                                                       // phone: the open plant list fills the screen above the keyboard; computer: drop-down under the field
+  const ta = document.querySelector('.ta'); if (!ta) return; const vv = window.visualViewport, full = ta.classList.contains('open') && isPhone();
+  ta.style.height = full ? (vv ? vv.height : innerHeight) + 'px' : ''; ta.style.top = full && vv ? vv.offsetTop + 'px' : '';
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitPicker); visualViewport.addEventListener('scroll', fitPicker); }
 function bindForm(kind) {
   const f = $('#form'), plant = $('#f-plant'), upc = $('#f-upc'), oh = $('#f-oh'), opts = $('#f-opts'), qtyEl = $('#f-qty');
   let names = [], from = null;
@@ -265,34 +273,37 @@ function bindForm(kind) {
   S.syncForm = sync;
   const gh = $('#f-gh'), last = gh && store.get(locKey(kind)); if (last && [...gh.options].some(o => o.value === last)) gh.value = last;
   let hi = -1;
+  const closeOpts = () => { opts.hidden = true; plant.closest('.ta').classList.remove('open'); fitPicker(); };
+  $('#f-close').addEventListener('click', () => { closeOpts(); plant.blur(); });
   let hits = [];
   const drawOpts = from => {                                                // 60 rows at a time, more while scrolling, so every plant can be reached
     if (!from) opts.textContent = '';
     opts.insertAdjacentHTML('beforeend', hits.slice(from, from + 60).map(n => `<div class="opt" role="option" data-v="${esc(n)}">${esc(n)}</div>`).join(''));
   };
   const openOpts = list => {
-    hits = list; hi = -1; drawOpts(0); opts.hidden = false; opts.scrollTop = 0;
-    const vv = window.visualViewport, room = (vv ? vv.offsetTop + vv.height : innerHeight) - plant.getBoundingClientRect().bottom - 12; opts.style.maxHeight = Math.max(168, Math.min(340, room)) + 'px';   // stays above the keyboard
+    hits = list; hi = -1; drawOpts(0); opts.hidden = false; plant.closest('.ta').classList.add('open'); fitPicker(); opts.scrollTop = 0;
+    if (!list.length) opts.innerHTML = `<div class="empty">${esc(t('noRows'))}</div>`;
   };
   const showOpts = tapped => {                                              // typeahead like Planting's plant picker
     const q = norm(plant.value).trim(), w = q.split(/\s+/), found = q ? allNames().filter(n => { const x = norm(n); return w.every(y => x.includes(y)); }) : allNames(), exact = found.length === 1 && norm(found[0]) === q;
-    if (!found.length || (exact && !tapped)) { opts.hidden = true; return; }
-    openOpts(exact ? allNames() : found);                                   // tapping a chosen plant shows the whole list again
-    if (exact) { const i = hits.indexOf(found[0]); while (opts.children.length <= i) drawOpts(opts.children.length); opts.children[i].classList.add('on'); opts.scrollTop = opts.children[i].offsetTop; }
+    if (!isPhone() && (!found.length || (exact && !tapped))) return closeOpts();
+    openOpts(exact && tapped ? allNames() : found);                                   // tapping a chosen plant shows the whole list again
+    if (exact && tapped) { const i = hits.indexOf(found[0]); while (opts.children.length <= i) drawOpts(opts.children.length); opts.children[i].classList.add('on'); opts.scrollTop = opts.children[i].offsetTop; }
   };
   opts.addEventListener('scroll', () => { if (opts.children.length < hits.length && opts.scrollTop + opts.clientHeight > opts.scrollHeight - 400) drawOpts(opts.children.length); }, { passive: true });
-  const pick = v => { plant.value = v; opts.hidden = true; sync(); qtyEl.focus(); };
+  const pick = v => { plant.value = v; closeOpts(); sync(); qtyEl.focus(); };
   plant.addEventListener('input', () => { sync(); showOpts(); });
-  plant.addEventListener('focus', () => { if (plant.value.trim()) showOpts(); }); plant.addEventListener('click', () => { if (opts.hidden) showOpts(true); });   // after a save the field is ready to type, the list stays closed so the location is visible
+  plant.addEventListener('click', () => { if (opts.hidden) showOpts(true); });   // after a save the field is ready to type, the list stays closed so the location is visible
   plant.addEventListener('keydown', e => {
     const os = [...opts.querySelectorAll('.opt')]; if (opts.hidden || !os.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + os.length) % os.length; os.forEach((o, i) => o.classList.toggle('on', i === hi)); os[hi].scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(os[hi].dataset.v); }
-    else if (e.key === 'Escape') opts.hidden = true;
+    else if (e.key === 'Escape') closeOpts();
   });
+  opts.addEventListener('touchmove', () => { if (document.activeElement === plant) plant.blur(); }, { passive: true });   // scrolling hides the keyboard: the whole screen is the list
   opts.addEventListener('mousedown', e => e.preventDefault());               // keep the keyboard open; never choose on touch, only on a finished tap (a swipe is no tap)
   opts.addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) pick(o.dataset.v); });
-  f.addEventListener('focusin', e => { if (!e.target.closest('.ta')) opts.hidden = true; });   // the list stays open when only the keyboard is hidden
+  f.addEventListener('focusin', e => { if (!e.target.closest('.ta')) closeOpts(); });   // the list stays open when only the keyboard is hidden
   f.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => { qtyEl.value = Math.max(0, Number(qtyEl.value || 0) + Number(b.dataset.step)); }));
   if (S.prefill && kind === 'count') {            // arriving from Recent Plantings
     const pf = S.prefill; S.prefill = null; plant.value = pf.plant; qtyEl.value = pf.qty; $('#f-notes').value = pf.notes;
@@ -302,7 +313,7 @@ function bindForm(kind) {
   const byCode = v => {
     const d = S.data, hit = [...new Set(isPlug(kind) ? [...d.plugs.filter(x => x.barcode === v).map(x => x.plant), ...d.plants.filter(x => x[1] === v).map(x => x[0])] : [...d.finished.filter(x => x.barcode === v).map(x => x.item), ...d.items.filter(x => x[1] === v).map(x => x[0])])];
     plant.value = hit.length === 1 ? hit[0] : ''; sync();                     // half-typed or unknown number: never keep an older match
-    if (hit.length > 1) { toast(t('sharedCode')); openOpts(hit); } else opts.hidden = true;
+    if (hit.length > 1) { toast(t('sharedCode')); openOpts(hit); } else closeOpts();
     return hit.length;
   };
   upc.addEventListener('input', () => { const v = upc.value.trim(); if (v && byCode(v) === 1 && !isPlug(kind)) qtyEl.focus(); });
@@ -351,14 +362,29 @@ function auditRows(kind) {
     if (f.has(NEG) && !(r.qoh < 0)) return false;
     if (q && !norm([kind === 'inv' ? r.item : r.plant, r.code, r.size].join(' ')).includes(q)) return false;
     return true;
-  }).sort((a, b) => (kind === 'inv' ? a.item : a.plant).localeCompare(kind === 'inv' ? b.item : b.plant));
+  }).sort(byCol(kind));
 }
+/* Tables like AppSheet: head stays on top; check, name and quantity stay on the left while the other columns scroll sideways. A tap on a column title sorts. */
+const when = ms => ms ? fmt(ms).replace(',', '') : '';
+const COLS = {                                                              // [value of the row, column title, how to show it]
+  inv: [[r => r.item, 'colItem'], [r => r.qoh, 'colQoh', num], [r => r.lastCount, 'lastCount', when], [r => r.lastPlant, 'lastPlant', when], [r => r.startQty, 'startQty', num], [r => r.avail, 'qtyAvail', num], [r => r.avail2, 'avail2', num], [r => r.size, 'size1'], [r => r.code, 'code']],
+  plug: [[r => r.plant, 'colPlant'], [r => r.qoh, 'colQoh', num], [r => r.size, 'size1'], [r => r.lastCount, 'lastCount', when], [r => r.lastPlant, 'lastPlant', when], [r => r.startQty, 'startQty', num], [r => r.plantNo, 'plantNo']],
+  recent: [[r => r.plant, 'colPlant'], [r => r.qty, 'colQty', num], [r => r.size, 'size1'], [r => r.loc, 'rpLoc'], [r => r.plantedAt, 'planted', when], [r => r.employee, 'employee']]
+};
+S.sort = { inv: [0, 1], plug: [0, 1], recent: null };
+function byCol(kind) {
+  const [i, dir] = S.sort[kind], get = COLS[kind][i][0];
+  return (a, b) => { const x = get(a), y = get(b); if (x == null || x === '') return y == null || y === '' ? 0 : 1; if (y == null || y === '') return -1; return dir * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })); };
+}
+function tableHead(kind) {
+  const so = S.sort[kind];
+  return `<div class="tr th" role="row"><div class="c c0" role="columnheader"></div>${COLS[kind].map(([, k], i) => `<button type="button" class="c c${i + 1}" role="columnheader" data-sort="${i}">${esc(t(k))}${so && so[0] === i ? (so[1] > 0 ? ' ↑' : ' ↓') : ''}</button>`).join('')}</div>`;
+}
+const cells = (kind, r, extra) => COLS[kind].map(([get, , show], i) => { const v = get(r); return `<div class="c c${i + 1}${i === 1 && v < 0 ? ' neg' : ''}" role="cell">${esc(v == null || v === '' ? '' : show ? show(v) : v)}${i === 0 && extra ? extra : ''}</div>`; }).join('');
+const CHECK = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 10"/></svg>';
 function auditRow(r, kind) {
-  const name = kind === 'inv' ? r.item : r.plant, neg = r.qoh < 0;
-  const meta = [`<span>${esc(t('lastCount'))} <b>${esc(fmt(r.lastCount))}</b></span>`, `<span>${esc(t('lastPlant'))} <b>${esc(fmt(r.lastPlant))}</b></span>`, `<span>${esc(t('startQty'))} <b>${num(r.startQty)}</b></span>`]
-    .concat(kind === 'inv' ? [`<span>${esc(t('qtyAvail'))} <b>${num(r.avail)}</b></span>`, `<span>${esc(t('avail2'))} <b>${num(r.avail2)}</b></span>`, `<span>${esc(t('code'))} <b>${esc(r.code)}</b></span>`] : []);
-  return `<div class="row" role="listitem" data-zero="${esc(name)}" data-fp="${r.qoh}|${r.lastCount}"><div class="sz">${esc(r.size)}</div>
-    <div class="tx"><div class="t1">${esc(name)}</div><div class="t2 wrap">${meta.join('')}</div></div><div class="qty ${neg ? 'neg' : ''}">${num(r.qoh)}</div></div>`;
+  const name = kind === 'inv' ? r.item : r.plant;
+  return `<div class="tr" role="row"><div class="c c0"><button type="button" class="chk" data-zero="${esc(name)}" data-fp="${r.qoh}|${r.lastCount}" aria-label="${esc(t('setZeroQ', name))}">${CHECK}</button></div>${cells(kind, r)}</div>`;
 }
 async function zeroRow(kind, name, fp) {
   if (!await ask(t(kind === 'inv' ? 'setZeroQ' : 'setZeroPlugQ', name))) return;
@@ -370,7 +396,7 @@ async function zeroRow(kind, name, fp) {
 function recentRows() {
   const d = S.data, q = norm(S.q).trim();
   return d.plantings.filter(p => (S.rp.size === 'All' || p.size === S.rp.size) && (S.rp.loc === 'All' || p.loc === S.rp.loc) && (!q || norm([p.plant, p.loc, p.employee].join(' ')).includes(q)))
-    .sort((a, b) => (countedAt(a) || 0) - (countedAt(b) || 0) || b.plantedAt - a.plantedAt);     // uncounted first, newest planted first
+    .sort(S.sort.recent ? byCol('recent') : (a, b) => (countedAt(a) || 0) - (countedAt(b) || 0) || b.plantedAt - a.plantedAt);     // uncounted first, newest planted first
 }
 function renderFbar() {
   const d = S.data, sizes = ['All', ...new Set(d.plantings.map(p => p.size))], locs = ['All', ...new Set(d.plantings.map(p => p.loc))].sort((a, b) => a === 'All' ? -1 : b === 'All' ? 1 : a.localeCompare(b));
@@ -379,9 +405,7 @@ function renderFbar() {
 }
 function recentRow(p) {
   const at = countedAt(p);
-  return `<div class="row ${at ? 'done' : ''}" role="listitem" ${at ? '' : `data-use="${esc(p.key)}"`} data-q="${p.qty}" data-p="${esc(p.plant)}" data-l="${esc(p.loc)}"><div class="sz">${esc(p.size)}</div>
-    <div class="tx"><div class="t1">${esc(p.plant)}</div><div class="t2 wrap"><span>${esc(t('rpLoc'))} <b>${esc(p.loc)}</b></span><span>${esc(t('planted'))} <b>${esc(fmt(p.plantedAt))}</b></span><span>${esc(t('by'))} <b>${esc(p.employee)}</b></span>${at ? `<span class="tag green">${esc(t('counted'))} · ${esc(fmt(at))}</span>` : ''}</div></div>
-    <div class="qty">${num(p.qty)}</div>${at ? '' : `<button class="qc" type="button" data-quick="${esc(p.key)}" aria-label="${esc(t('quick'))}"><svg viewBox="0 0 24 24"><path d="M5 13l4.5 4.5L19 7"/></svg></button>`}</div>`;
+  return `<div class="tr ${at ? 'done' : ''}" role="row"><div class="c c0">${at ? '' : `<button type="button" class="chk ed" data-use="${esc(p.key)}" data-q="${p.qty}" data-p="${esc(p.plant)}" data-l="${esc(p.loc)}" aria-label="${esc(t('edit'))}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button><button class="chk qc" type="button" data-quick="${esc(p.key)}" aria-label="${esc(t('quick'))}">${CHECK}</button>`}</div>${cells('recent', p, at ? `<span class="tag green">${esc(t('counted'))} · ${esc(when(at))}</span>` : '')}</div>`;
 }
 let quickAt = 0;
 function quickCount(key) {                                                   // one tap, no question, like AppSheet "Quick count"
@@ -404,9 +428,9 @@ async function useRow(el) {                    // like AppSheet: confirm, then t
 }
 
 /* ---------- events ---------- */
-document.addEventListener('click', e => { const o = $('#f-opts'); if (o && !o.hidden && !e.target.closest('.ta,#f-scan,#overlay')) o.hidden = true; });   // tap outside closes the plant list
+document.addEventListener('click', e => { const o = $('#f-opts'); if (o && !o.hidden && !e.target.closest('.ta,#f-scan,#overlay')) { o.hidden = true; o.closest('.ta').classList.remove('open'); fitPicker(); } });   // tap outside closes the plant list
 document.addEventListener('click', async e => {
-  const el = e.target.closest('button,[data-zero],[data-use]'); if (!el) return;
+  const el = e.target.closest('button'); if (!el) return;
   const d = el.dataset;
   if (el.id === 'userBtn') { e.stopPropagation(); return openMenu(); }
   if (el.id === 'syncBtn' || el.id === 'pill') return refreshNow();
@@ -414,6 +438,7 @@ document.addEventListener('click', async e => {
   if (d.tab) { S.view = d.tab; S.q = ''; return render(); }
   if (d.chip) { const s = S.f[d.kind]; s.has(d.chip) ? s.delete(d.chip) : s.add(d.chip); return render(); }
   if (d.zero !== undefined) return zeroRow(S.view === 'invAudit' ? 'inv' : 'plug', d.zero, d.fp);
+  if (d.sort) { const k = S.view === 'recent' ? 'recent' : S.view === 'invAudit' ? 'inv' : 'plug', i = Number(d.sort), so = S.sort[k], l = $('#list'), left = l.scrollLeft; S.sort[k] = [i, so && so[0] === i ? -so[1] : 1]; renderList(); l.scrollLeft = left; return; }
   if (d.quick) return quickCount(d.quick);
   if (d.info !== undefined) return showInfo();
   if (d.use) return useRow(el);
