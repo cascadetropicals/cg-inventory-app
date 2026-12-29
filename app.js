@@ -1,6 +1,7 @@
 import { VERSION, TZ, API_URL, GOOGLE_CLIENT_ID } from './config.js';
 import { api, isDemo, setSession, setExpiredHandler } from './api.js';
 import { t, setLang, getLang } from './i18n.js';
+import { startScan, preload } from './scan.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -93,7 +94,7 @@ async function enter(name, sess) {
   else { loginMsg(t('loading')); if (!await reload()) return; showApp(); }
   if (S.queue.length) flush();
 }
-function showApp() { loginMsg(''); $('#login').hidden = true; $('#app').hidden = false; setStatus(S.queue.length ? 'saving' : 'saved'); render(); }
+function showApp() { loginMsg(''); $('#login').hidden = true; $('#app').hidden = false; setStatus(S.queue.length ? 'saving' : 'saved'); render(); setTimeout(preload, 6000); }
 async function leave() {                                                     // never leave records behind on a shared phone
   $('#menu').hidden = true;
   if (S.queue.length) { await flush(); if (S.queue.length) return toast(t('waitSend', S.queue.length)); }
@@ -222,9 +223,10 @@ const FORM = {
   plug: { list: d => d.plugs.map(r => r.plant).concat(d.plants.map(r => r[0])), label: 'plant', gh: true, size: true, onhand: true },
   label: { list: d => d.finished.map(r => r.item).concat(d.items.map(r => r[0])), label: 'item', gh: false, size: false, onhand: false }
 };
+const isPlug = kind => FORM[kind].label === 'plant';
 function rowFor(kind, name) {                                               // plants without an inventory row yet: quantity on hand stays empty
   const d = S.data, n = norm(name).trim(), extra = (list, k) => { const x = n && list.find(r => norm(r[0]).trim() === n); return x ? { [k]: x[0], barcode: x[1], plantNo: x[1], qoh: null } : undefined; };
-  return kind === 'plug' ? d.plugs.find(r => norm(r.plant).trim() === n) || extra(d.plants, 'plant') : d.finished.find(r => norm(r.item).trim() === n) || extra(d.items, 'item');
+  return isPlug(kind) ? d.plugs.find(r => norm(r.plant).trim() === n) || extra(d.plants, 'plant') : d.finished.find(r => norm(r.item).trim() === n) || extra(d.items, 'item');
 }
 function countedNote(item) {                                                 // same note as AppSheet "COUNTED TODAY"
   const n = norm(item).trim(), today = day(Date.now()), hit = S.data.plantings.filter(p => norm(p.plant).trim() === n && countedAt(p) && day(countedAt(p)) === today);
@@ -235,10 +237,10 @@ const locKey = kind => 'loc_' + S.user + '_' + kind;                          //
 function formView(kind) {
   const c = FORM[kind], d = S.data, req = '<span class="req"> *</span>';
   return `<div class="formpage"><form id="form" novalidate autocomplete="off"><div class="sect" style="overflow:visible">
-    <div class="fld"><label for="f-upc">${esc(t('upc'))}</label><input id="f-upc" inputmode="numeric" pattern="[0-9]*"></div>
+    <div class="fld"><label for="f-upc">${esc(t('upc'))}</label><div class="upcbox"><input id="f-upc" inputmode="numeric" pattern="[0-9]*"><button class="scanbtn" type="button" id="f-scan" aria-label="${esc(t('scan'))}"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.5 8v8M14 8v8M17 8v8"/></svg></button></div></div>
     <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><input id="f-plant" type="text" autocapitalize="off" role="combobox" aria-autocomplete="list"><div class="opts" id="f-opts" hidden></div></div></div>
     ${kind === 'count' ? '<div class="already" id="f-already" hidden></div>' : ''}
-    <div class="fld" id="w-qty"><label for="f-qty">${esc(t(kind === 'plug' ? 'qtyPlug' : 'qty'))}${req}</label><div class="stepper"><button type="button" data-step="-1" aria-label="−">−</button><input id="f-qty" inputmode="numeric" pattern="[0-9]*"><button type="button" data-step="1" aria-label="+">+</button></div></div>
+    <div class="fld" id="w-qty"><label for="f-qty">${esc(t(isPlug(kind) ? 'qtyPlug' : 'qty'))}${req}</label><div class="stepper"><button type="button" data-step="-1" aria-label="−">−</button><input id="f-qty" inputmode="numeric" pattern="[0-9]*"><button type="button" data-step="1" aria-label="+">+</button></div></div>
     ${c.onhand ? `<div class="fld ro"><label for="f-oh">${esc(t('onHand'))}</label><input id="f-oh" readonly tabindex="-1"></div>` : ''}
     ${c.gh ? `<div class="fld"><label for="f-gh">${esc(t('greenhouse'))}</label><select id="f-gh"><option value="">${esc(t('chooseOne'))}</option>${d.greenhouses.map(g => `<option>${esc(g)}</option>`).join('')}</select></div>` : ''}
     ${c.size ? `<div class="fld"><label for="f-size">${esc(t('size'))}</label><select id="f-size"><option value="">${esc(t('chooseOne'))}</option><option>50</option><option>72</option><option>105</option></select></div>` : ''}
@@ -277,19 +279,22 @@ function bindForm(kind) {
     const pf = S.prefill; S.prefill = null; plant.value = pf.plant; qtyEl.value = pf.qty; $('#f-notes').value = pf.notes;
     if ([...gh.options].some(o => o.value === pf.gh)) gh.value = pf.gh; f.dataset.pre = '1'; sync();
   }
-  upc.addEventListener('input', () => {                                  // scanning a UPC fills the plant (Forms DD lookup)
-    const v = upc.value.trim(); if (!v) return;
-    const r = kind === 'plug' ? S.data.plugs.find(x => x.barcode === v) : S.data.finished.find(x => x.barcode === v), x = r || (kind === 'plug' ? S.data.plants : S.data.items).find(y => y[1] === v);
-    if (x) { plant.value = r ? (kind === 'plug' ? r.plant : r.item) : x[0]; opts.hidden = true; sync(); if (kind !== 'plug') qtyEl.focus(); }
-    else { plant.value = ''; sync(); }                                     // half-typed or unknown number: never keep an older match
-  });
+  // UPC typed or scanned -> plant (Forms DD lookup; plugs use the plant number). Returns how many plants have this code.
+  const byCode = v => {
+    const d = S.data, hit = [...new Set(isPlug(kind) ? [...d.plugs.filter(x => x.barcode === v).map(x => x.plant), ...d.plants.filter(x => x[1] === v).map(x => x[0])] : [...d.finished.filter(x => x.barcode === v).map(x => x.item), ...d.items.filter(x => x[1] === v).map(x => x[0])])];
+    plant.value = hit.length === 1 ? hit[0] : ''; sync();                     // half-typed or unknown number: never keep an older match
+    if (hit.length > 1) { toast(t('sharedCode')); opts.innerHTML = hit.map(n => `<div class="opt" role="option" data-v="${esc(n)}">${esc(n)}</div>`).join(''); opts.hidden = false; } else opts.hidden = true;
+    return hit.length;
+  };
+  upc.addEventListener('input', () => { const v = upc.value.trim(); if (v && byCode(v) === 1 && !isPlug(kind)) qtyEl.focus(); });
+  $('#f-scan').addEventListener('click', () => scanSheet(code => { const n = byCode(code); if (!n) return false; upc.value = code; if (n === 1) qtyEl.focus(); return true; }));
   f.addEventListener('submit', e => {
     e.preventDefault();
     const r = rowFor(kind, plant.value), qty = qtyEl.value.trim();
     $('#w-plant').classList.toggle('bad', !r); $('#w-qty').classList.toggle('bad', !/^\d+$/.test(qty));
     if (!r) return toast(t('errPlant')); if (!/^\d+$/.test(qty)) return toast(t('errQty'));
-    if (kind === 'plug' && !r.plantNo) return toast(t('errPlantNo'));
-    const rec = { plant: kind === 'plug' ? r.plant : r.item, qty: Number(qty), upc: upc.value.trim(), by: S.user, notes: $('#f-notes').value.trim(),
+    if (isPlug(kind) && !r.plantNo) return toast(t('errPlantNo'));
+    const rec = { plant: isPlug(kind) ? r.plant : r.item, qty: Number(qty), upc: upc.value.trim(), by: S.user, notes: $('#f-notes').value.trim(),
       greenhouse: $('#f-gh')?.value || '', size: $('#f-size')?.value || '' };
     if (gh && !f.dataset.pre) store.set(locKey(kind), rec.greenhouse);
     const qc = /^Quick Count (.+)$/.exec(rec.notes);
@@ -298,6 +303,19 @@ function bindForm(kind) {
     if (f.dataset.pre) { S.view = 'recent'; return render(); }                // back to the list, like AppSheet
     render(); $('#f-plant').focus();
   });
+}
+
+/* ---------- camera ---------- */
+async function scanSheet(onCode) {
+  sheet(t('scan'), ''); const ov = $('#overlay'), body = ov.querySelector('.body');
+  body.classList.remove('info'); body.innerHTML = `<div class="scanview"><video playsinline muted autoplay></video></div><div class="scanmsg" role="status">${esc(t('scanLoad'))}</div>`;
+  const msg = body.querySelector('.scanmsg'), video = body.querySelector('video'), alive = () => document.contains(video);
+  let stop = null; const done = () => { if (stop) stop(); };
+  new MutationObserver((_, o) => { if (!alive()) { o.disconnect(); done(); } }).observe(ov, { childList: true });      // camera off as soon as the window closes, however it closes
+  try {
+    stop = await startScan(video, code => { if (!alive()) return true; if (!onCode(code)) { msg.textContent = t('scanUnknown', code); return false; } navigator.vibrate?.(60); closeOverlay(); return true; });
+    if (!alive()) return done(); if (msg.textContent === t('scanLoad')) msg.textContent = t('scanHint');
+  } catch (e) { if (alive()) { body.querySelector('.scanview').remove(); msg.textContent = t(e.message === 'NOCAM' ? 'scanNoCam' : 'scanNoReader'); } }
 }
 
 /* ---------- audit tabs ---------- */
