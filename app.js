@@ -32,7 +32,7 @@ function setStatus(s) { S.status = s; const p = $('#pill'); p.className = 'pill 
 function closeOverlay() { const ov = $('#overlay'); ov.hidden = true; ov.textContent = ''; document.body.style.overflow = ''; ov.onclick = null; }
 function ask(question, yesLabel) {                                         // same dialog as Planting's choice sheets
   return new Promise(res => {
-    const ov = $('#overlay'), done = v => { closeOverlay(); res(v); };
+    const ov = $('#overlay'), t0 = Date.now(), done = v => { if (v && Date.now() - t0 < 400) return; closeOverlay(); res(v); };   // a double tap on a row must not answer Yes
     ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><header><h2>${esc(question)}</h2><button class="icon-btn" type="button" data-r="0" aria-label="Close">✕</button></header>
       <div class="body choices"><button class="btn primary big choice" type="button" data-r="1">${esc(yesLabel || t('yes'))}</button><button class="btn big choice plain" type="button" data-r="0">${esc(t('no'))}</button></div></div>`;
     ov.hidden = false; document.body.style.overflow = 'hidden';
@@ -265,22 +265,34 @@ function bindForm(kind) {
   S.syncForm = sync;
   const gh = $('#f-gh'), last = gh && store.get(locKey(kind)); if (last && [...gh.options].some(o => o.value === last)) gh.value = last;
   let hi = -1;
-  const showOpts = () => {                                                  // typeahead like Planting's plant picker
-    const q = norm(plant.value).trim(), w = q.split(/\s+/), hits = (q ? allNames().filter(n => { const x = norm(n); return w.every(y => x.includes(y)); }) : allNames()).slice(0, 40);
-    if (!hits.length || (hits.length === 1 && norm(hits[0]) === q)) { opts.hidden = true; return; }
-    opts.innerHTML = hits.map((n, i) => `<div class="opt" role="option" data-v="${esc(n)}">${esc(n)}</div>`).join(''); opts.hidden = false; hi = -1;
+  let hits = [];
+  const drawOpts = from => {                                                // 60 rows at a time, more while scrolling, so every plant can be reached
+    if (!from) opts.textContent = '';
+    opts.insertAdjacentHTML('beforeend', hits.slice(from, from + 60).map(n => `<div class="opt" role="option" data-v="${esc(n)}">${esc(n)}</div>`).join(''));
   };
+  const openOpts = list => {
+    hits = list; hi = -1; drawOpts(0); opts.hidden = false; opts.scrollTop = 0;
+    const vv = window.visualViewport, room = (vv ? vv.offsetTop + vv.height : innerHeight) - plant.getBoundingClientRect().bottom - 12; opts.style.maxHeight = Math.max(168, Math.min(340, room)) + 'px';   // stays above the keyboard
+  };
+  const showOpts = tapped => {                                              // typeahead like Planting's plant picker
+    const q = norm(plant.value).trim(), w = q.split(/\s+/), found = q ? allNames().filter(n => { const x = norm(n); return w.every(y => x.includes(y)); }) : allNames(), exact = found.length === 1 && norm(found[0]) === q;
+    if (!found.length || (exact && !tapped)) { opts.hidden = true; return; }
+    openOpts(exact ? allNames() : found);                                   // tapping a chosen plant shows the whole list again
+    if (exact) { const i = hits.indexOf(found[0]); while (opts.children.length <= i) drawOpts(opts.children.length); opts.children[i].classList.add('on'); opts.scrollTop = opts.children[i].offsetTop; }
+  };
+  opts.addEventListener('scroll', () => { if (opts.children.length < hits.length && opts.scrollTop + opts.clientHeight > opts.scrollHeight - 400) drawOpts(opts.children.length); }, { passive: true });
   const pick = v => { plant.value = v; opts.hidden = true; sync(); qtyEl.focus(); };
   plant.addEventListener('input', () => { sync(); showOpts(); });
-  plant.addEventListener('focus', () => { if (plant.value.trim()) showOpts(); }); plant.addEventListener('click', showOpts);   // after a save the field is ready to type, the list stays closed so the location is visible
+  plant.addEventListener('focus', () => { if (plant.value.trim()) showOpts(); }); plant.addEventListener('click', () => { if (opts.hidden) showOpts(true); });   // after a save the field is ready to type, the list stays closed so the location is visible
   plant.addEventListener('keydown', e => {
     const os = [...opts.querySelectorAll('.opt')]; if (opts.hidden || !os.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + os.length) % os.length; os.forEach((o, i) => o.classList.toggle('on', i === hi)); os[hi].scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(os[hi].dataset.v); }
     else if (e.key === 'Escape') opts.hidden = true;
   });
-  opts.addEventListener('pointerdown', e => { const o = e.target.closest('.opt'); if (o) { e.preventDefault(); pick(o.dataset.v); } });
-  plant.addEventListener('blur', () => setTimeout(() => { opts.hidden = true; }, 120));
+  opts.addEventListener('mousedown', e => e.preventDefault());               // keep the keyboard open; never choose on touch, only on a finished tap (a swipe is no tap)
+  opts.addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) pick(o.dataset.v); });
+  f.addEventListener('focusin', e => { if (!e.target.closest('.ta')) opts.hidden = true; });   // the list stays open when only the keyboard is hidden
   f.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => { qtyEl.value = Math.max(0, Number(qtyEl.value || 0) + Number(b.dataset.step)); }));
   if (S.prefill && kind === 'count') {            // arriving from Recent Plantings
     const pf = S.prefill; S.prefill = null; plant.value = pf.plant; qtyEl.value = pf.qty; $('#f-notes').value = pf.notes;
@@ -290,7 +302,7 @@ function bindForm(kind) {
   const byCode = v => {
     const d = S.data, hit = [...new Set(isPlug(kind) ? [...d.plugs.filter(x => x.barcode === v).map(x => x.plant), ...d.plants.filter(x => x[1] === v).map(x => x[0])] : [...d.finished.filter(x => x.barcode === v).map(x => x.item), ...d.items.filter(x => x[1] === v).map(x => x[0])])];
     plant.value = hit.length === 1 ? hit[0] : ''; sync();                     // half-typed or unknown number: never keep an older match
-    if (hit.length > 1) { toast(t('sharedCode')); opts.innerHTML = hit.map(n => `<div class="opt" role="option" data-v="${esc(n)}">${esc(n)}</div>`).join(''); opts.hidden = false; } else opts.hidden = true;
+    if (hit.length > 1) { toast(t('sharedCode')); openOpts(hit); } else opts.hidden = true;
     return hit.length;
   };
   upc.addEventListener('input', () => { const v = upc.value.trim(); if (v && byCode(v) === 1 && !isPlug(kind)) qtyEl.focus(); });
@@ -371,7 +383,9 @@ function recentRow(p) {
     <div class="tx"><div class="t1">${esc(p.plant)}</div><div class="t2 wrap"><span>${esc(t('rpLoc'))} <b>${esc(p.loc)}</b></span><span>${esc(t('planted'))} <b>${esc(fmt(p.plantedAt))}</b></span><span>${esc(t('by'))} <b>${esc(p.employee)}</b></span>${at ? `<span class="tag green">${esc(t('counted'))} · ${esc(fmt(at))}</span>` : ''}</div></div>
     <div class="qty">${num(p.qty)}</div>${at ? '' : `<button class="qc" type="button" data-quick="${esc(p.key)}" aria-label="${esc(t('quick'))}"><svg viewBox="0 0 24 24"><path d="M5 13l4.5 4.5L19 7"/></svg></button>`}</div>`;
 }
+let quickAt = 0;
 function quickCount(key) {                                                   // one tap, no question, like AppSheet "Quick count"
+  if (Date.now() - quickAt < 700) return; quickAt = Date.now();              // the next row slides under the finger: a double tap must not count it too
   const p = S.data.plantings.find(x => x.key === key); if (!p || countedAt(p)) return;
   enqueue({ t: 'count', kind: 'count', rec: { plant: p.plant, qty: p.qty, upc: '', by: S.user, greenhouse: p.loc, size: '', notes: 'Quick Count ' + p.key }, mark: 'qc:' + p.key });
   toast(`${t('saved')}: ${p.plant} · ${num(p.qty)} · ${p.loc}`); refreshView();
@@ -390,6 +404,7 @@ async function useRow(el) {                    // like AppSheet: confirm, then t
 }
 
 /* ---------- events ---------- */
+document.addEventListener('click', e => { const o = $('#f-opts'); if (o && !o.hidden && !e.target.closest('.ta,#f-scan,#overlay')) o.hidden = true; });   // tap outside closes the plant list
 document.addEventListener('click', async e => {
   const el = e.target.closest('button,[data-zero],[data-use]'); if (!el) return;
   const d = el.dataset;
@@ -418,10 +433,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#menu')
 setLang(store.get('lang') || 'es');
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-  let had = !!navigator.serviceWorker.controller;                          // a new service worker took over = new release: reload once, unless a dialog is open
+  let had = !!navigator.serviceWorker.controller;                          // a new service worker took over = new release: reload once, never while a dialog is open or a form is filled in
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!had) { had = true; return; }
-    const go = () => { if (!$('#overlay').hidden) return setTimeout(go, 3000); location.reload(); }; go();
+    const go = () => { if (!$('#overlay').hidden || $('#f-plant')?.value || $('#f-qty')?.value) return setTimeout(go, 3000); location.reload(); }; go();
   });
 }
 { const u = store.get('user'), s = store.get('sess'); if (u && (isDemo || s)) enter(u, s || ''); else showLogin(); }
