@@ -247,7 +247,7 @@ function formView(kind) {
   const c = FORM[kind], d = S.data, req = '<span class="req"> *</span>';
   return `<div class="formpage"><form id="form" novalidate autocomplete="off"><div class="sect" style="overflow:visible">
     <div class="fld"><label for="f-upc">${esc(t('upc'))}</label><div class="upcbox"><input id="f-upc" inputmode="numeric" pattern="[0-9]*"><button class="scanbtn" type="button" id="f-scan" aria-label="${esc(t('scan'))}"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.5 8v8M14 8v8M17 8v8"/></svg></button></div></div>
-    <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><div class="tahead"><b>${esc(t(c.label === 'item' ? 'item' : 'plant'))}</b><button class="icon-btn sm" type="button" id="f-close" aria-label="${esc(t('close'))}">✕</button></div><input id="f-plant" type="text" autocapitalize="off" role="combobox" aria-autocomplete="list"><div class="opts" id="f-opts" hidden></div></div></div>
+    <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><div class="tahead"><b>${esc(t(c.label === 'item' ? 'item' : 'plant'))}</b><button class="icon-btn sm" type="button" id="f-close" aria-label="${esc(t('close'))}">✕</button></div><textarea id="f-plant" rows="1" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done" role="combobox" aria-autocomplete="list"></textarea><div class="opts" id="f-opts" hidden></div></div></div>
     ${kind === 'count' ? '<div class="already" id="f-already" hidden></div>' : ''}
     <div class="fld" id="w-qty"><label for="f-qty">${esc(t(isPlug(kind) ? 'qtyPlug' : 'qty'))}${req}</label><div class="stepper"><button type="button" data-step="-1" aria-label="−">−</button><input id="f-qty" inputmode="numeric" pattern="[0-9]*"><button type="button" data-step="1" aria-label="+">+</button></div></div>
     ${c.onhand ? `<div class="fld ro"><label for="f-oh">${esc(t('onHand'))}</label><input id="f-oh" readonly tabindex="-1"></div>` : ''}
@@ -260,13 +260,16 @@ const isPhone = () => innerWidth < 900;
 function fitPicker() {                                                       // phone: the open plant list fills the screen above the keyboard; computer: drop-down under the field
   const ta = document.querySelector('.ta'); if (!ta) return; const vv = window.visualViewport, full = ta.classList.contains('open') && isPhone();
   ta.style.height = full ? (vv ? vv.height : innerHeight) + 'px' : ''; ta.style.top = full && vv ? vv.offsetTop + 'px' : '';
+  const p = ta.querySelector('textarea'); p.style.height = '0'; p.style.height = Math.max(46, p.scrollHeight + 3) + 'px';
 }
 if (window.visualViewport) { visualViewport.addEventListener('resize', fitPicker); visualViewport.addEventListener('scroll', fitPicker); }
 function bindForm(kind) {
   const f = $('#form'), plant = $('#f-plant'), upc = $('#f-upc'), oh = $('#f-oh'), opts = $('#f-opts'), qtyEl = $('#f-qty');
   let names = [], from = null;
   const allNames = () => { if (from !== S.data) { from = S.data; names = [...new Set(FORM[kind].list(S.data))].sort((a, b) => a.localeCompare(b)); } return names; };
+  const grow = () => { plant.style.height = '0'; plant.style.height = Math.max(46, plant.scrollHeight + 3) + 'px'; };   // the field grows, so a long name is always shown in full
   const sync = () => {
+    grow();
     const r = rowFor(kind, plant.value); if (oh) oh.value = r && r.qoh != null ? num(r.qoh) : '';
     const al = $('#f-already'); if (al) { const m = r ? countedNote(r.item) : ''; al.textContent = m; al.hidden = !m; }
   };
@@ -292,9 +295,10 @@ function bindForm(kind) {
   };
   opts.addEventListener('scroll', () => { if (opts.children.length < hits.length && opts.scrollTop + opts.clientHeight > opts.scrollHeight - 400) drawOpts(opts.children.length); }, { passive: true });
   const pick = v => { plant.value = v; closeOpts(); sync(); qtyEl.focus(); };
-  plant.addEventListener('input', () => { sync(); showOpts(); });
+  plant.addEventListener('input', () => { if (/\n/.test(plant.value)) plant.value = plant.value.replace(/\s*\n\s*/g, ' '); sync(); showOpts(); });
   plant.addEventListener('click', () => { if (opts.hidden) showOpts(true); });   // after a save the field is ready to type, the list stays closed so the location is visible
   plant.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && hi < 0) { e.preventDefault(); if (rowFor(kind, plant.value)) pick(rowFor(kind, plant.value)[isPlug(kind) ? 'plant' : 'item']); return; }   // one line of text, no line breaks
     const os = [...opts.querySelectorAll('.opt')]; if (opts.hidden || !os.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + os.length) % os.length; os.forEach((o, i) => o.classList.toggle('on', i === hi)); os[hi].scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(os[hi].dataset.v); }

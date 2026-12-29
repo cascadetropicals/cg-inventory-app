@@ -341,7 +341,7 @@ button,.row,.opt{touch-action:manipulation}.opts .opt{touch-action:pan-y}
 .ta.open{position:fixed;left:0;right:0;top:0;height:100dvh;z-index:45;background:var(--surface);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
 .ta.open .tahead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 8px 8px 16px;font:700 18px var(--display);color:var(--ink)}
 .ta.open .tahead button{flex:0 0 44px;width:44px;height:44px}
-.ta.open input{flex:0 0 52px;width:auto;margin:0 12px 10px;font-size:18px}
+.ta.open #f-plant{flex:0 0 auto;width:auto;margin:0 12px 10px;font-size:18px}
 .ta.open .opts{position:static;flex:1;min-height:0;max-height:none;margin:0;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;padding-bottom:env(safe-area-inset-bottom)}
 .ta.open .opt{min-height:56px;padding:12px 16px;font-size:17px}
 }
@@ -379,4 +379,10 @@ button,.row,.opt{touch-action:manipulation}.opts .opt{touch-action:pan-y}
 .formpage{padding-top:8px!important}.formpage .fld{padding-top:5px!important;padding-bottom:5px!important}
 .formpage .fld input,.formpage .fld select,.formpage .scanbtn,.formpage .stepper button{min-height:46px}.formpage .fld textarea{height:46px;min-height:46px}
 .formpage .saveRow{margin-top:0;padding-top:8px;padding-bottom:8px}.formpage{padding-bottom:0!important}
+}
+#f-plant{display:block;resize:none;overflow:hidden;min-height:46px;padding:12px;line-height:1.25;overflow-wrap:anywhere}
+#toast{pointer-events:none}
+@media (max-width:899px){
+#toast{top:calc(6px + env(safe-area-inset-top));bottom:auto;left:8px;right:8px;padding:12px 14px;border:1.5px solid rgba(255,255,255,.55)}
+.formpage .saveRow{position:sticky;bottom:0;z-index:2;background:var(--surface);box-shadow:0 24px 0 var(--surface)}
 }
