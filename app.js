@@ -2,7 +2,8 @@ import { VERSION, TZ, API_URL, GOOGLE_CLIENT_ID } from './config.js';
 import { api, isDemo, setSession, setExpiredHandler } from './api.js';
 import { t, setLang, getLang } from './i18n.js';
 import { startScan, preload } from './scan.js';
-import { startFeedback, showFeedback } from './feedback.js';
+import { startFeedback } from './feedback.js';
+import { startPointing, isPointing } from './point.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -177,7 +178,7 @@ function renderTop() {
   document.title = t('appName'); $('#appTitle').textContent = t('appName');
   $('#whoami').innerHTML = `<b>${esc(S.user)}</b><span>${esc(t('appName'))}</span>`; $('#userInit').textContent = (S.user[0] || '?').toUpperCase();
   $('#demoBar').hidden = !isDemo; $('#demoBar').textContent = t('demo'); setStatus(S.status);
-  $('#search').placeholder = t('search'); $('#syncBtn').setAttribute('aria-label', t('refreshNow'));
+  $('#search').placeholder = t('search'); $('#syncBtn').setAttribute('aria-label', t('refreshNow')); $('#fbBtn').setAttribute('aria-label', t('fbTitle')); $('#fbBtn').title = t('fbTitle');
   const nav = $('#tabs'); nav.textContent = '';
   for (const [id, k] of TABS) {
     const b = document.createElement('button'); b.className = 'tab'; b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = id; b.setAttribute('aria-selected', String(S.view === id)); b.title = t(k);
@@ -249,7 +250,7 @@ function formView(kind) {
   const c = FORM[kind], d = S.data, req = '<span class="req"> *</span>';
   return `<div class="formpage"><form id="form" novalidate autocomplete="off"><div class="sect" style="overflow:visible">
     <div class="fld"><label for="f-upc">${esc(t('upc'))}</label><div class="upcbox"><input id="f-upc" inputmode="numeric" pattern="[0-9]*"><button class="scanbtn" type="button" id="f-scan" aria-label="${esc(t('scan'))}"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.5 8v8M14 8v8M17 8v8"/></svg></button></div></div>
-    <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><div class="tahead"><b>${esc(t(c.label === 'item' ? 'item' : 'plant'))}</b><button class="icon-btn sm" type="button" id="f-close" aria-label="${esc(t('close'))}">✕</button></div><textarea id="f-plant" rows="1" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done" role="combobox" aria-autocomplete="list"></textarea><div class="opts" id="f-opts" hidden></div></div></div>
+    <div class="fld" id="w-plant"><label for="f-plant">${esc(t(c.label === 'item' ? 'item' : 'plant'))}${req}</label><div class="ta"><div class="tahead"><b>${esc(t(c.label === 'item' ? 'item' : 'plant'))}</b><button class="icon-btn sm" type="button" data-act="feedback" aria-label="${esc(t('fbTitle'))}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/><path d="M9 10.5h8M9 14h5"/></svg></button><button class="icon-btn sm" type="button" id="f-close" aria-label="${esc(t('close'))}">✕</button></div><textarea id="f-plant" rows="1" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done" role="combobox" aria-autocomplete="list"></textarea><div class="opts" id="f-opts" hidden></div></div></div>
     ${kind === 'count' ? '<div class="already" id="f-already" hidden></div>' : ''}
     <div class="fld" id="w-qty"><label for="f-qty">${esc(t(isPlug(kind) ? 'qtyPlug' : 'qty'))}${req}</label><div class="stepper"><button type="button" data-step="-1" aria-label="−">−</button><input id="f-qty" inputmode="numeric" pattern="[0-9]*"><button type="button" data-step="1" aria-label="+">+</button></div></div>
     ${c.onhand ? `<div class="fld ro"><label for="f-oh">${esc(t('onHand'))}</label><input id="f-oh" readonly tabindex="-1"></div>` : ''}
@@ -434,7 +435,7 @@ async function useRow(el) {                    // like AppSheet: confirm, then t
 }
 
 /* ---------- events ---------- */
-document.addEventListener('click', e => { const o = $('#f-opts'); if (o && !o.hidden && !e.target.closest('.ta,#f-scan,#overlay')) { o.hidden = true; o.closest('.ta').classList.remove('open'); fitPicker(); } });   // tap outside closes the plant list
+document.addEventListener('click', e => { const o = $('#f-opts'); if (o && !o.hidden && !e.target.closest('.ta,#f-scan,#overlay,.ptform,[data-fbui]')) { o.hidden = true; o.closest('.ta').classList.remove('open'); fitPicker(); } });   // tap outside closes the plant list
 document.addEventListener('click', async e => {
   const el = e.target.closest('button'); if (!el || el.closest('#fb')) return;
   const d = el.dataset;
@@ -452,7 +453,7 @@ document.addEventListener('click', async e => {
   if (d.lang && el.closest('#loginForm')) { setLang(d.lang); store.set('lang', d.lang); return translateLogin(); }
   if (d.act === 'lang') { $('#menu').hidden = true; const l = getLang() === 'es' ? 'en' : 'es'; setLang(l); store.set('lang', l); return render(); }
   if (d.act === 'refresh') { $('#menu').hidden = true; return refreshNow(); }
-  if (d.act === 'feedback') { $('#menu').hidden = true; return showFeedback(false); }
+  if (d.act === 'feedback') { $('#menu').hidden = true; return startPointing(() => t({ count: 'tabCount', plug: 'tabPlug', label: 'tabLabel', invAudit: 'tabInvAudit', plugAudit: 'tabPlugAudit', recent: 'recent' }[S.view])); }
   if (d.act === 'switch') return leave();
 });
 document.addEventListener('change', e => {
@@ -462,14 +463,14 @@ $('#search').addEventListener('input', e => { S.q = e.target.value; $('#clearSea
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#menu').hidden = true; if (!$('#overlay').hidden) $('#overlay').click(); } });
 
 /* ---------- start ---------- */
-startFeedback({ sheet: x => sheet(x, ''), close: closeOverlay, toast, idle: () => !!S.user && !!S.data && !$('#app').hidden && $('#overlay').hidden && !S.queue.length && navigator.onLine && !$('#f-plant')?.value && !$('#f-qty')?.value });
+startFeedback({ sheet: x => sheet(x, ''), close: closeOverlay, toast, idle: () => !isPointing() && !!S.user && !!S.data && !$('#app').hidden && $('#overlay').hidden && !S.queue.length && navigator.onLine && !$('#f-plant')?.value && !$('#f-qty')?.value });
 setLang(store.get('lang') || 'es');
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   let had = !!navigator.serviceWorker.controller;                          // a new service worker took over = new release: reload once, never while a dialog is open or a form is filled in
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!had) { had = true; return; }
-    const go = () => { if (!$('#overlay').hidden || $('#f-plant')?.value || $('#f-qty')?.value) return setTimeout(go, 3000); location.reload(); }; go();
+    const go = () => { if (isPointing() || !$('#overlay').hidden || $('#f-plant')?.value || $('#f-qty')?.value) return setTimeout(go, 3000); location.reload(); }; go();
   });
 }
 { const u = store.get('user'), s = store.get('sess'); if (u && (isDemo || s)) enter(u, s || ''); else showLogin(); }

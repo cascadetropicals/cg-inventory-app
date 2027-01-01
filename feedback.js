@@ -28,8 +28,8 @@ export function startFeedback(hooks) {                                       // 
   file.addEventListener('change', () => { const f = images(file.files); file.value = ''; add(f); });
   setInterval(() => { if (app.idle()) { const d = (get('days') || '').split(',').filter(Boolean), n = today(); if (!d.includes(n)) set('days', [...d, n].slice(-60).join(',')); } if (due()) showFeedback(true); }, 5000);
 }
-const images = l => [...(l || [])].filter(f => /^image\//.test(f.type));
-const shrink = f => new Promise((ok, no) => {
+export const images = l => [...(l || [])].filter(f => /^image\//.test(f.type));
+export const shrink = f => new Promise((ok, no) => {
   const i = new Image(), u = URL.createObjectURL(f);
   i.onload = () => { const k = Math.min(1, R.edge / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', R.quality).split(',')[1]); };
