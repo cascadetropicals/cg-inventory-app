@@ -405,3 +405,7 @@ button,.row,.opt{touch-action:manipulation}.opts .opt{touch-action:pan-y}
 #ptText{display:block;width:100%;min-height:84px;margin:10px 0 0;padding:12px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);font:400 16px/1.4 var(--font);color:var(--ink);resize:vertical}
 .ptinfo{margin:8px 0 0;font-size:13px;color:var(--ink-2)}.pterr{margin:8px 0;min-height:18px;color:var(--red);font-weight:700;font-size:14px}.ptform .fbpic img{object-position:top}.ptform .fbbig{min-height:48px!important}#ptSend,.ptform>.big{width:100%}
 .tahead [data-act=feedback]{margin-left:auto}
+/* What's new (whatsnew.js) */
+.wn-b{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#2f8f4e;color:#fff;font:700 12px/1 var(--font)}
+.wn-b.top{position:absolute;top:-6px;right:-6px;border:2px solid var(--spruce);background:#34a058;pointer-events:none}.menu .wn-b{float:right}
+.wn-r{display:flex;gap:10px;padding:13px 0;font-size:16px;line-height:1.35}.wn-r+.wn-r{border-top:1px solid var(--line-2)}.wn-r i{flex:none;width:8px;height:8px;margin-top:7px;border-radius:50%}.wn-r.new i{background:#2f8f4e}.wn-r.new span{font-weight:700}.wn-r span{flex:1;min-width:0}.wn-r time{flex:none;color:var(--ink-2);font-size:14px;line-height:22px}

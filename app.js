@@ -4,6 +4,7 @@ import { t, setLang, getLang } from './i18n.js';
 import { startScan, preload } from './scan.js';
 import { startFeedback } from './feedback.js';
 import { startPointing, isPointing } from './point.js';
+import { newsBadge, newsCount, newsList } from './whatsnew.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -178,7 +179,7 @@ function renderTop() {
   document.title = t('appName'); $('#appTitle').textContent = t('appName');
   $('#whoami').innerHTML = `<b>${esc(S.user)}</b><span>${esc(t('appName'))}</span>`; $('#userInit').textContent = (S.user[0] || '?').toUpperCase();
   $('#demoBar').hidden = !isDemo; $('#demoBar').textContent = t('demo'); setStatus(S.status);
-  $('#search').placeholder = t('search'); $('#syncBtn').setAttribute('aria-label', t('refreshNow')); $('#fbBtn').setAttribute('aria-label', t('fbTitle')); $('#fbBtn').title = t('fbTitle');
+  $('#search').placeholder = t('search'); $('#syncBtn').setAttribute('aria-label', t('refreshNow')); $('#fbBtn').setAttribute('aria-label', t('fbTitle')); $('#fbBtn').title = t('fbTitle'); drawNews();
   const nav = $('#tabs'); nav.textContent = '';
   for (const [id, k] of TABS) {
     const b = document.createElement('button'); b.className = 'tab'; b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = id; b.setAttribute('aria-selected', String(S.view === id)); b.title = t(k);
@@ -216,8 +217,10 @@ function renderList() {
 }
 
 /* ---------- menu (user button), like Planting ---------- */
+function drawNews() { const b = $('#userBtn'), n = newsCount(); newsBadge(b, true); b.setAttribute('aria-label', t('userMenu') + (n ? ', ' + t('newsN', n) : '')); }   // green number = updates not read on this device
 function openMenu() {
   const m = $('#menu'); m.innerHTML = `<div class="info">${esc(t('signedInAs', S.user))}</div>
+    <button type="button" data-act="news">${esc(t('news'))}</button>
     <button type="button" data-go="recent">${esc(t('recent'))}</button>
     <a href="https://cascadetropicals.github.io/ctg-dash-app/">${esc(t('dash'))}</a>
     <button type="button" data-act="lang">${esc(t('langSwitch'))}</button>
@@ -225,7 +228,7 @@ function openMenu() {
     <button type="button" data-act="feedback">${esc(t('fbTitle'))}</button>
     <button type="button" data-act="switch">${esc(t('switchUser'))}</button>
     <div class="info">${esc(VERSION)}${isDemo ? ' · demo' : ''}</div>`;
-  m.hidden = false;
+  newsBadge(m.querySelector('[data-act=news]')); m.hidden = false;
   setTimeout(() => document.addEventListener('click', function f(e) { if (!m.contains(e.target)) m.hidden = true; document.removeEventListener('click', f); }, { once: true }), 0);
 }
 
@@ -452,6 +455,7 @@ document.addEventListener('click', async e => {
   if (d.go) { $('#menu').hidden = true; S.view = d.go; S.q = ''; return render(); }
   if (d.lang && el.closest('#loginForm')) { setLang(d.lang); store.set('lang', d.lang); return translateLogin(); }
   if (d.act === 'lang') { $('#menu').hidden = true; const l = getLang() === 'es' ? 'en' : 'es'; setLang(l); store.set('lang', l); return render(); }
+  if (d.act === 'news') { $('#menu').hidden = true; sheet(t('news'), newsList()); return drawNews(); }
   if (d.act === 'refresh') { $('#menu').hidden = true; return refreshNow(); }
   if (d.act === 'feedback') { $('#menu').hidden = true; return startPointing(() => t({ count: 'tabCount', plug: 'tabPlug', label: 'tabLabel', invAudit: 'tabInvAudit', plugAudit: 'tabPlugAudit', recent: 'recent' }[S.view])); }
   if (d.act === 'switch') return leave();
