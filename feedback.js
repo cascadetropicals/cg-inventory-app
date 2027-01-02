@@ -7,7 +7,7 @@ const $ = s => document.querySelector(s), K = 'cginv_fb_';
 const get = k => { try { return localStorage.getItem(K + k); } catch (e) { return null; } }, set = (k, v) => { try { localStorage.setItem(K + k, v); } catch (e) { /* private mode */ } };
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const t0 = Date.now(); let touched = Date.now(), shown = false, A = null, app = null;
+let t0 = Date.now(), touched = Date.now(), shown = false, A = null, app = null;
 ['pointerdown', 'keydown', 'input'].forEach(e => addEventListener(e, () => { touched = Date.now(); }, true));
 const open = () => !!$('#fb');
 
@@ -21,6 +21,7 @@ function due() {
 }
 export function startFeedback(hooks) {                                       // hooks: idle(), sheet(title), close(), toast(text)
   app = hooks;
+  new MutationObserver(() => { t0 = Date.now(); }).observe($('#app'), { attributes: true, attributeFilter: ['hidden'] });   // the 20 s count from signing in, not from opening the page
   document.addEventListener('paste', e => { if (!open()) return; const f = images(e.clipboardData?.files); if (f.length) { e.preventDefault(); add(f); } });
   document.addEventListener('dragover', e => { if (open()) e.preventDefault(); });
   document.addEventListener('drop', e => { if (open()) { e.preventDefault(); add(images(e.dataTransfer?.files)); } });
